@@ -154,46 +154,111 @@
       </div>
     </div>
 
-    <!-- Garage / Customization Overlay -->
+    <!-- Large Tabbed Garage / Customization Overlay -->
     <div id="overlay-garage" class="overlay">
-      <div class="modal-card modal-garage">
-        <div class="badge">KART GARAGE &amp; VISUALS</div>
-        <h2 class="modal-title">CUSTOMIZE YOUR RIDE</h2>
-
-        <div class="garage-grid">
-          <div class="garage-group">
-            <label class="garage-label">KART CHASSIS</label>
-            <div id="opt-chassis" class="chip-row"></div>
+      <div class="modal-card modal-garage-lg">
+        <div class="garage-header">
+          <div>
+            <div class="badge">NEON KART GARAGE &amp; VISUAL LAB</div>
+            <h2 class="modal-title garage-title">CUSTOMIZE YOUR RIDE</h2>
           </div>
-
-          <div class="garage-group">
-            <label class="garage-label">NEON LIVERY</label>
-            <div id="opt-color" class="swatch-row"></div>
-          </div>
-
-          <div class="garage-group">
-            <label class="garage-label">EXHAUST &amp; UNDERGLOW FX</label>
-            <div id="opt-trail" class="chip-row"></div>
-          </div>
-
-          <div class="garage-group">
-            <label class="garage-label">NEON BIOME</label>
-            <div id="opt-biome" class="chip-row"></div>
-          </div>
-
-          <div class="garage-group">
-            <label class="garage-label">NPC PACK DIFFICULTY</label>
-            <div id="opt-difficulty" class="chip-row"></div>
-          </div>
-
-          <div class="garage-group">
-            <label class="garage-label">CORNER VIEWS SCANNER</label>
-            <div id="opt-pip" class="chip-row"></div>
-          </div>
+          <div class="garage-summary" id="garage-summary"></div>
         </div>
 
-        <div class="btn-row" style="margin-top: 20px;">
-          <button id="btn-garage-close" class="primary-btn" type="button">SAVE &amp; BACK</button>
+        <nav class="garage-tabs" role="tablist" aria-label="Garage Categories">
+          <button class="garage-tab active" data-tab="kart" type="button" role="tab">KART &amp; AERO</button>
+          <button class="garage-tab" data-tab="limited" type="button" role="tab">LIMITED EDITION</button>
+          <button class="garage-tab" data-tab="world" type="button" role="tab">WORLD &amp; LANDSCAPE</button>
+          <button class="garage-tab" data-tab="ai" type="button" role="tab">AI STUDIO <span class="tab-pill">API</span></button>
+        </nav>
+
+        <div class="garage-body">
+          <!-- TAB: Kart & Aero -->
+          <section id="tab-kart" class="garage-pane active">
+            <div class="garage-grid-lg">
+              <div class="garage-group">
+                <label class="garage-label">KART CHASSIS MODEL</label>
+                <div id="opt-chassis" class="chip-row"></div>
+                <p class="garage-hint">Interceptor (balanced) &bull; Drifter-X (wide-body drift boost) &bull; Apex GT (long-nose top speed)</p>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">NEON LIVERY PAINT</label>
+                <div id="opt-color" class="swatch-row"></div>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">EXHAUST &amp; UNDERGLOW FX</label>
+                <div id="opt-trail" class="chip-row"></div>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">NPC PACK DIFFICULTY</label>
+                <div id="opt-difficulty" class="chip-row"></div>
+                <p class="garage-hint">Scales AI rival rubber-banding, barrier density, and score multiplier.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB: Limited Edition -->
+          <section id="tab-limited" class="garage-pane">
+            <div class="section-intro">
+              <strong>COLLECTOR &amp; LIMITED EDITION PACKS</strong>
+              <span>Equip special aero geometry, metallic crests, and reactive edge lighting in both 3D and corner views.</span>
+            </div>
+            <div id="opt-edition-cards" class="edition-grid"></div>
+          </section>
+
+          <!-- TAB: World & Landscape -->
+          <section id="tab-world" class="garage-pane">
+            <div class="garage-grid-lg">
+              <div class="garage-group">
+                <label class="garage-label">NEON ENVIRONMENT / BIOME</label>
+                <div id="opt-biome" class="chip-row"></div>
+                <p class="garage-hint">Auto Cycle shifts biomes every 500m, or lock any zone. Press <kbd>B</kbd> in-race to switch live.</p>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">LANDSCAPE SCENERY DETAIL</label>
+                <div id="opt-landscape" class="chip-row"></div>
+                <p class="garage-hint"><strong>Ultra Detail</strong> adds guardrails, holographic light poles, outer skyline tiers, canyon/aurora props &amp; overhead trusses.</p>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">CORNER SCROLLING VIEWS SCANNER</label>
+                <div id="opt-pip" class="chip-row"></div>
+                <p class="garage-hint">Top-left Vertical &amp; top-right Horizontal views always match the host screen aspect ratio.</p>
+              </div>
+
+              <div class="garage-group garage-group-ai-teaser">
+                <label class="garage-label">AI ENVIRONMENT VARIATIONS (COMING SOON)</label>
+                <div class="mini-placeholder-box">
+                  <span>+ DYNAMIC AI LANDSCAPE PACK</span>
+                  <small>Reserved for progressive scroll-triggered generation (Banana API hook)</small>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB: AI Studio Placeholders -->
+          <section id="tab-ai" class="garage-pane">
+            <div class="section-intro section-intro-ai">
+              <div>
+                <strong>DYNAMIC AI-GENERATED VERSIONS (PLACEHOLDER SLOTS)</strong>
+                <span>These boxes are reserved for future Banana API integration to generate new karts, liveries, environments, and trail FX dynamically as you scroll.</span>
+              </div>
+              <span class="api-status-pill">API HOOK: STANDBY</span>
+            </div>
+            <div id="ai-placeholder-grid" class="ai-grid"></div>
+            <div class="ai-fineprint">
+              Fine print: Future AI/API-generated garage items and environmental variations may occasionally resemble copyrighted/trademarked elements or related internet memes. Because fair-use and parody boundaries are legally ambiguous, flagged items will display an automatic IP-review warning in the corner disclaimer.
+            </div>
+          </section>
+        </div>
+
+        <div class="garage-footer">
+          <div class="hint-line" style="margin: 0;">Press <kbd>G</kbd> or <kbd>ESC</kbd> to return &bull; Changes save automatically</div>
+          <button id="btn-garage-close" class="primary-btn" type="button">SAVE &amp; RETURN</button>
         </div>
       </div>
     </div>

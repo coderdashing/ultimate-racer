@@ -35,6 +35,33 @@ export class CustomizationPipeline {
     this.pendingRequest = false;
     this.lastTriggerDistance = 0;
     this.activeCopyrightWarning = null;
+    this.aiSlots = [
+      { id: 'ai-chassis-1', category: 'CHASSIS', title: 'AI Chassis Slot 01', status: 'AWAITING API', generated: null, note: 'Procedural aero silhouette generated on scroll.' },
+      { id: 'ai-chassis-2', category: 'CHASSIS', title: 'AI Chassis Slot 02', status: 'AWAITING API', generated: null, note: 'Experimental wing/body kit variant.' },
+      { id: 'ai-livery-1', category: 'LIVERY', title: 'AI Livery Slot 01', status: 'AWAITING API', generated: null, note: 'Dynamic neon paint & decal shader.' },
+      { id: 'ai-livery-2', category: 'LIVERY', title: 'AI Livery Slot 02', status: 'AWAITING API', generated: null, note: 'Limited-edition meme/parody-checked wrap.' },
+      { id: 'ai-env-1', category: 'ENVIRONMENT', title: 'AI Biome Slot 01', status: 'AWAITING API', generated: null, note: 'Generated skybox, sun & horizon palette.' },
+      { id: 'ai-env-2', category: 'ENVIRONMENT', title: 'AI Biome Slot 02', status: 'AWAITING API', generated: null, note: 'Generated roadside props & landmark set.' },
+      { id: 'ai-trail-1', category: 'TRAIL FX', title: 'AI Trail Slot 01', status: 'AWAITING API', generated: null, note: 'Reactive boost flame & spark signature.' },
+      { id: 'ai-trail-2', category: 'TRAIL FX', title: 'AI Trail Slot 02', status: 'AWAITING API', generated: null, note: 'Collector underglow pulse sequence.' },
+    ];
+  }
+
+  getAiSlots() {
+    return this.aiSlots;
+  }
+
+  populateAiSlot(slotId, payload) {
+    const slot = this.aiSlots.find((s) => s.id === slotId);
+    if (!slot || !payload) return null;
+    const warning = this.checkCopyrightResemblance(payload);
+    slot.generated = {
+      ...payload,
+      copyrightWarning: warning,
+    };
+    slot.status = warning ? 'IP REVIEW' : 'READY';
+    if (warning) this.activeCopyrightWarning = warning;
+    return slot;
   }
 
   /**

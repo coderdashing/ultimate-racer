@@ -9,6 +9,8 @@ import {
   GameState,
   ITEM_TYPES,
   KART_COLORS,
+  LANDSCAPE_DETAILS,
+  LIMITED_EDITIONS,
   PIP_MODES,
   TRAIL_STYLES,
 } from './gameState.js';
@@ -116,7 +118,82 @@ function buildChipGroup(containerId, items, activeKey, onSelect) {
   }
 }
 
+function renderGarageSummary() {
+  const sumEl = document.getElementById('garage-summary');
+  if (!sumEl) return;
+  const chassis = CHASSIS_MODELS[state.config.chassis] || CHASSIS_MODELS.interceptor;
+  const color = state.getPlayerColor();
+  const edition = LIMITED_EDITIONS[state.config.edition] || LIMITED_EDITIONS.none;
+  const detail = LANDSCAPE_DETAILS[state.config.landscapeDetail] || LANDSCAPE_DETAILS.ultra;
+
+  sumEl.innerHTML = '';
+  const pills = [
+    { text: chassis.label, cls: '' },
+    { text: color.label.toUpperCase(), cls: '' },
+    { text: `SCENERY: ${detail.label}`, cls: '' },
+  ];
+  if (edition.id !== 'none') {
+    pills.push({ text: `★ ${edition.label}`, cls: 'edition' });
+  }
+  for (const p of pills) {
+    const span = document.createElement('span');
+    span.className = `summary-pill${p.cls ? ' ' + p.cls : ''}`;
+    span.textContent = p.text;
+    sumEl.appendChild(span);
+  }
+}
+
+function renderEditionCards() {
+  const el = document.getElementById('opt-edition-cards');
+  if (!el) return;
+  el.innerHTML = '';
+  for (const ed of Object.values(LIMITED_EDITIONS)) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `edition-card${ed.id === state.config.edition ? ' active' : ''}`;
+    card.style.borderColor = ed.id === state.config.edition ? ed.accentHex : '';
+    card.innerHTML = `
+      <div class="edition-top">
+        <span class="edition-name">${ed.label}</span>
+        <span class="edition-tag" style="color:${ed.accentHex}">${ed.tag}</span>
+      </div>
+      <div class="edition-desc">${ed.desc}</div>
+    `;
+    card.addEventListener('click', () => {
+      state.saveConfig({ edition: ed.id });
+      renderGarageOptions();
+    });
+    el.appendChild(card);
+  }
+}
+
+function renderAiPlaceholderGrid() {
+  const el = document.getElementById('ai-placeholder-grid');
+  if (!el) return;
+  el.innerHTML = '';
+  for (const slot of pipeline.getAiSlots()) {
+    const card = document.createElement('div');
+    const isReady = Boolean(slot.generated);
+    const isWarn = Boolean(slot.generated && slot.generated.copyrightWarning);
+    card.className = `ai-slot-card${isReady ? ' is-ready' : ''}${isWarn ? ' is-warn' : ''}`;
+    card.innerHTML = `
+      <div class="ai-slot-top">
+        <span class="ai-slot-cat">${slot.category}</span>
+        <span class="ai-slot-status">${slot.status}</span>
+      </div>
+      <div class="ai-slot-visual">${isReady ? (slot.generated.label || 'GENERATED') : '+ AI SLOT'}</div>
+      <div>
+        <div class="ai-slot-title">${isReady ? (slot.generated.name || slot.title) : slot.title}</div>
+        <div class="ai-slot-note">${isReady && slot.generated.description ? slot.generated.description : slot.note}</div>
+      </div>
+    `;
+    el.appendChild(card);
+  }
+}
+
 function renderGarageOptions() {
+  renderGarageSummary();
+
   buildChipGroup('opt-chassis', Object.values(CHASSIS_MODELS), state.config.chassis, (id) =>
     state.saveConfig({ chassis: id })
   );
@@ -150,6 +227,10 @@ function renderGarageOptions() {
     state.saveConfig({ biomeMode: id })
   );
 
+  buildChipGroup('opt-landscape', Object.values(LANDSCAPE_DETAILS), state.config.landscapeDetail, (id) =>
+    state.saveConfig({ landscapeDetail: id })
+  );
+
   buildChipGroup('opt-difficulty', Object.values(DIFFICULTY_LEVELS), state.config.difficulty, (id) =>
     state.saveConfig({ difficulty: id })
   );
@@ -157,7 +238,21 @@ function renderGarageOptions() {
   buildChipGroup('opt-pip', Object.values(PIP_MODES), state.config.pipView, (id) =>
     state.saveConfig({ pipView: id })
   );
+
+  renderEditionCards();
+  renderAiPlaceholderGrid();
 }
+
+// Garage Tab Switching
+document.querySelectorAll('.garage-tab').forEach((tabBtn) => {
+  tabBtn.addEventListener('click', () => {
+    const target = tabBtn.dataset.tab;
+    document.querySelectorAll('.garage-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
+    document.querySelectorAll('.garage-pane').forEach((pane) => {
+      pane.classList.toggle('active', pane.id === `tab-${target}`);
+    });
+  });
+});
 
 function handleResize() {
   const w = window.innerWidth;

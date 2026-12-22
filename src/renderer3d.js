@@ -578,7 +578,8 @@ export class Renderer3D {
         r.palette.body,
         r.boostTimer > 0 ? [0.0, 1.0, 0.85] : r.palette.body,
         r.boostTimer > 0,
-        state.time
+        state.time,
+        'none'
       );
     }
 
@@ -599,7 +600,8 @@ export class Renderer3D {
         paintRgb,
         trailRgb,
         p.boostTimer > 0,
-        state.time
+        state.time,
+        state.config.edition || 'none'
       );
 
       // Slipstream draft streaks around player kart
@@ -730,6 +732,9 @@ export class Renderer3D {
     const p = state.player;
     const baseDark = [0.06, 0.04, 0.14];
     const bid = biome.id;
+    const detail = state.config.landscapeDetail || 'ultra';
+    const isStd = detail === 'standard' || detail === 'ultra';
+    const isUltra = detail === 'ultra';
 
     // 1. Environment-specific Overhead Gates / Arches every 36m
     const archSpacing = 36;
@@ -743,7 +748,6 @@ export class Renderer3D {
       const h = 7.6;
 
       if (bid === 'orbital') {
-        // Rotating orbital diamond gate framing the space highway
         const rot = state.time * 0.45 + idx * 0.6;
         const rad = ROAD_HALF_WIDTH + 3.2;
         for (let k = 0; k < 4; k++) {
@@ -753,71 +757,141 @@ export class Renderer3D {
           this.drawCube(mat4Transform(ox, oy, pos[2], 0, 0, a, 0.45, 7.2, 0.45), baseDark, em);
         }
       } else if (bid === 'solar') {
-        // Twin angled solar obelisk pylons (no top bar — open desert sky)
         this.drawCube(mat4Transform(pos[0] - halfSpan - 0.6, pos[1] + 5.2, pos[2], 0, 0, -0.18, 0.9, 10.5, 0.9), baseDark, em);
         this.drawCube(mat4Transform(pos[0] + halfSpan + 0.6, pos[1] + 5.2, pos[2], 0, 0, 0.18, 0.9, 10.5, 0.9), baseDark, em);
         this.drawCube(mat4Transform(pos[0] - halfSpan - 1.5, pos[1] + 10.4, pos[2], 0, state.time * 2, Math.PI * 0.25, 1.1, 1.1, 1.1), em, em);
         this.drawCube(mat4Transform(pos[0] + halfSpan + 1.5, pos[1] + 10.4, pos[2], 0, -state.time * 2, Math.PI * 0.25, 1.1, 1.1, 1.1), em, em);
       } else if (bid === 'arctic') {
-        // Crystalline slanted ice-prism arch
         this.drawCube(mat4Transform(pos[0] - halfSpan, pos[1] + 4.4, pos[2], 0, 0, 0.14, 0.55, 8.8, 0.55), baseDark, em);
         this.drawCube(mat4Transform(pos[0] + halfSpan, pos[1] + 4.4, pos[2], 0, 0, -0.14, 0.55, 8.8, 0.55), baseDark, em);
         this.drawCube(mat4Transform(pos[0], pos[1] + 8.6, pos[2], 0, 0, 0, halfSpan * 1.75, 0.35, 0.45), em, em);
       } else {
-        // Sunset & Toxic: Full neon synthwave/industrial arch with glowing corner nodes
         this.drawCube(mat4Transform(pos[0] - halfSpan, pos[1] + h * 0.5, pos[2], 0, 0, 0, 0.52, h, 0.58), baseDark, em);
         this.drawCube(mat4Transform(pos[0] + halfSpan, pos[1] + h * 0.5, pos[2], 0, 0, 0, 0.52, h, 0.58), baseDark, em);
         this.drawCube(mat4Transform(pos[0], pos[1] + h, pos[2], 0, 0, 0, halfSpan * 2 + 0.55, 0.44, 0.58), baseDark, em);
         this.drawCube(mat4Transform(pos[0] - halfSpan, pos[1] + h, pos[2], 0, 0, 0, 0.9, 0.9, 0.9), em, em);
         this.drawCube(mat4Transform(pos[0] + halfSpan, pos[1] + h, pos[2], 0, 0, 0, 0.9, 0.9, 0.9), em, em);
       }
+
+      // Ultra detail: Overhead truss beacons & glowing cross-braces
+      if (isUltra && bid !== 'orbital' && bid !== 'solar') {
+        this.drawCube(mat4Transform(pos[0], pos[1] + h + 0.95, pos[2], 0, 0, 0, halfSpan * 1.6, 0.16, 0.25), em, em);
+        this.drawCube(mat4Transform(pos[0] - 4.0, pos[1] + h + 0.5, pos[2], 0, 0, 0.55, 0.16, 1.1, 0.2), em, em);
+        this.drawCube(mat4Transform(pos[0] + 4.0, pos[1] + h + 0.5, pos[2], 0, 0, -0.55, 0.16, 1.1, 0.2), em, em);
+      }
     }
 
-    // 2. Roadside Environment Props every 22m (skyline towers, reactor stacks, crystal spires, or orbital satellites)
-    const propSpacing = 22;
-    const firstProp = Math.ceil(p.z / propSpacing) * propSpacing;
-    for (let pz = firstProp; pz < p.z + 220; pz += propSpacing) {
-      const rz = pz - p.z;
-      const idx = Math.round(pz / propSpacing);
-      const pos = this.sampleTrackPos(rz, 0, 0);
+    // 2. Roadside Neon Guardrails & Holographic Street Lamps (Standard & Ultra)
+    if (isStd) {
+      const lampSpacing = isUltra ? 18 : 30;
+      const firstLamp = Math.ceil(p.z / lampSpacing) * lampSpacing;
+      for (let lz = firstLamp; lz < p.z + 215; lz += lampSpacing) {
+        const rz = lz - p.z;
+        const pos = this.sampleTrackPos(rz, 0, 0);
+        const idx = Math.round(lz / lampSpacing);
+        const lampCol = idx % 2 === 0 ? biome.curbL : biome.curbR;
 
-      for (const side of [-1, 1]) {
-        const seed = Math.abs(Math.sin(idx * 12.9898 + side * 78.233));
-        const towerDist = ROAD_HALF_WIDTH + 6.5 + seed * 14;
-        const towerH = 6 + seed * 18;
-        const tx = pos[0] + side * towerDist;
-        const stripeCol = (idx + (side > 0 ? 1 : 0)) % 2 === 0 ? biome.archA : biome.archB;
+        for (const side of [-1, 1]) {
+          // Low guardrail stanchion post
+          const gx = pos[0] + side * (ROAD_HALF_WIDTH + 0.85);
+          this.drawCube(mat4Transform(gx, pos[1] + 0.45, pos[2], 0, 0, 0, 0.16, 0.9, 0.18), baseDark, lampCol);
+          if (isUltra) {
+            this.drawCube(mat4Transform(gx, pos[1] + 0.82, pos[2], 0, 0, 0, 0.2, 0.16, 4.8), lampCol, lampCol);
+          }
 
-        if (bid === 'orbital') {
-          // Floating rotating satellite cubes in deep space
-          const sy = pos[1] + 2.0 + seed * 12;
-          this.drawCube(mat4Transform(tx, sy, pos[2], state.time * 0.8 + idx, state.time * 1.1, 0, 2.2, 2.2, 2.2), baseDark, stripeCol);
-          this.drawCube(mat4Transform(tx, sy, pos[2], 0, state.time * 1.1, 0, 5.2, 0.14, 0.9), stripeCol, stripeCol);
-        } else if (bid === 'toxic') {
-          // Industrial reactor stack with pulsing hazard bands
-          const ty = pos[1] + towerH * 0.5 - 0.5;
-          this.drawCube(mat4Transform(tx, ty, pos[2], 0, 0, 0, 2.8, towerH, 2.8), [0.04, 0.08, 0.06], [0.02, 0.05, 0.03]);
-          this.drawCube(mat4Transform(tx, pos[1] + towerH * 0.65, pos[2], 0, 0, 0, 3.1, 0.55, 3.1), stripeCol, stripeCol);
-          this.drawCube(mat4Transform(tx, pos[1] + towerH - 0.35, pos[2], 0, 0, 0, 3.1, 0.45, 3.1), stripeCol, stripeCol);
-        } else if (bid === 'arctic') {
-          // Slanted crystalline ice spire
-          const ty = pos[1] + towerH * 0.5 - 0.5;
-          this.drawCube(mat4Transform(tx, ty, pos[2], 0, idx * 0.5, side * 0.16, 1.8, towerH, 1.8), [0.08, 0.18, 0.32], [stripeCol[0] * 0.5, stripeCol[1] * 0.5, stripeCol[2] * 0.5]);
-        } else {
-          // Sunset / Solar skyline monolith with neon crown
-          const ty = pos[1] + towerH * 0.5 - 0.5;
-          this.drawCube(mat4Transform(tx, ty, pos[2], 0, 0, 0, 3.2, towerH, 3.2), [0.05, 0.03, 0.12], [0.02, 0.01, 0.05]);
-          this.drawCube(mat4Transform(tx, pos[1] + towerH - 0.4, pos[2], 0, 0, 0, 3.4, 0.35, 3.4), stripeCol, stripeCol);
+          // Cantilevered holographic street lamp
+          if (idx % 2 === 0 || isUltra) {
+            const px = pos[0] + side * (ROAD_HALF_WIDTH + 2.15);
+            this.drawCube(mat4Transform(px, pos[1] + 2.35, pos[2], 0, 0, 0, 0.16, 4.7, 0.16), baseDark, [lampCol[0] * 0.4, lampCol[1] * 0.4, lampCol[2] * 0.4]);
+            this.drawCube(mat4Transform(px - side * 0.85, pos[1] + 4.65, pos[2], 0, 0, 0, 1.8, 0.14, 0.34), lampCol, lampCol);
+          }
         }
+      }
+    }
 
-        if (idx % 3 === 0) {
-          const bx = pos[0] + side * (ROAD_HALF_WIDTH + 3.2);
-          const by = pos[1] + 3.2 + Math.sin(state.time * 3 + idx) * 0.5;
-          this.drawCube(
-            mat4Transform(bx, by, pos[2], state.time * 1.4, state.time * 2.1, Math.PI * 0.25, 0.9, 0.9, 0.9),
-            stripeCol,
-            stripeCol
-          );
+    // 3. Roadside Environment Props every 22m (richer biome-specific landmarks)
+    if (isStd) {
+      const propSpacing = 22;
+      const firstProp = Math.ceil(p.z / propSpacing) * propSpacing;
+      for (let pz = firstProp; pz < p.z + 220; pz += propSpacing) {
+        const rz = pz - p.z;
+        const idx = Math.round(pz / propSpacing);
+        const pos = this.sampleTrackPos(rz, 0, 0);
+
+        for (const side of [-1, 1]) {
+          const seed = Math.abs(Math.sin(idx * 12.9898 + side * 78.233));
+          const towerDist = ROAD_HALF_WIDTH + 6.5 + seed * 14;
+          const towerH = 6 + seed * 18;
+          const tx = pos[0] + side * towerDist;
+          const stripeCol = (idx + (side > 0 ? 1 : 0)) % 2 === 0 ? biome.archA : biome.archB;
+
+          if (bid === 'orbital') {
+            const sy = pos[1] + 2.0 + seed * 12;
+            this.drawCube(mat4Transform(tx, sy, pos[2], state.time * 0.8 + idx, state.time * 1.1, 0, 2.2, 2.2, 2.2), baseDark, stripeCol);
+            this.drawCube(mat4Transform(tx, sy, pos[2], 0, state.time * 1.1, 0, 5.2, 0.14, 0.9), stripeCol, stripeCol);
+          } else if (bid === 'toxic') {
+            const ty = pos[1] + towerH * 0.5 - 0.5;
+            this.drawCube(mat4Transform(tx, ty, pos[2], 0, 0, 0, 2.8, towerH, 2.8), [0.04, 0.08, 0.06], [0.02, 0.05, 0.03]);
+            this.drawCube(mat4Transform(tx, pos[1] + towerH * 0.65, pos[2], 0, 0, 0, 3.1, 0.55, 3.1), stripeCol, stripeCol);
+            this.drawCube(mat4Transform(tx, pos[1] + towerH - 0.35, pos[2], 0, 0, 0, 3.1, 0.45, 3.1), stripeCol, stripeCol);
+            if (isUltra) {
+              // Ground pipeline tank near reactor
+              this.drawCube(mat4Transform(tx - side * 3.8, pos[1] + 1.0, pos[2], 0, 0, 0, 2.4, 2.0, 5.5), [0.06, 0.12, 0.08], [stripeCol[0] * 0.4, stripeCol[1] * 0.4, stripeCol[2] * 0.4]);
+            }
+          } else if (bid === 'arctic') {
+            const ty = pos[1] + towerH * 0.5 - 0.5;
+            this.drawCube(mat4Transform(tx, ty, pos[2], 0, idx * 0.5, side * 0.16, 1.8, towerH, 1.8), [0.08, 0.18, 0.32], [stripeCol[0] * 0.5, stripeCol[1] * 0.5, stripeCol[2] * 0.5]);
+            if (isUltra) {
+              // Twin secondary crystal shard
+              this.drawCube(mat4Transform(tx - side * 2.1, pos[1] + towerH * 0.28, pos[2] + 1.6, 0, idx * 0.9, -side * 0.28, 1.1, towerH * 0.55, 1.1), stripeCol, [stripeCol[0] * 0.65, stripeCol[1] * 0.65, stripeCol[2] * 0.65]);
+            }
+          } else if (bid === 'solar') {
+            // Layered canyon mesa monolith with glowing rim
+            const ty = pos[1] + towerH * 0.42 - 0.5;
+            this.drawCube(mat4Transform(tx, ty, pos[2], 0, 0, 0, 5.4, towerH * 0.85, 4.4), [0.14, 0.05, 0.06], [0.08, 0.02, 0.02]);
+            this.drawCube(mat4Transform(tx, pos[1] + towerH * 0.85 - 0.4, pos[2], 0, 0, 0, 5.6, 0.35, 4.6), stripeCol, stripeCol);
+            if (isUltra) {
+              this.drawCube(mat4Transform(tx, pos[1] + towerH * 0.98, pos[2], 0, state.time * 1.6 + idx, 0, 2.2, 0.28, 2.2), stripeCol, stripeCol);
+            }
+          } else {
+            // Cyber Sunset skyline monolith + neon synth-palm fins in ultra detail
+            const ty = pos[1] + towerH * 0.5 - 0.5;
+            this.drawCube(mat4Transform(tx, ty, pos[2], 0, 0, 0, 3.2, towerH, 3.2), [0.05, 0.03, 0.12], [0.02, 0.01, 0.05]);
+            this.drawCube(mat4Transform(tx, pos[1] + towerH - 0.4, pos[2], 0, 0, 0, 3.4, 0.35, 3.4), stripeCol, stripeCol);
+            if (isUltra && idx % 2 === 0) {
+              const pxx = pos[0] + side * (ROAD_HALF_WIDTH + 4.4);
+              this.drawCube(mat4Transform(pxx, pos[1] + 2.8, pos[2], 0, 0, -side * 0.1, 0.38, 5.6, 0.38), [0.12, 0.04, 0.18], biome.curbR);
+              this.drawCube(mat4Transform(pxx, pos[1] + 5.7, pos[2], 0, state.time * 0.5 + idx, 0.35, 3.2, 0.2, 0.6), biome.curbL, biome.curbL);
+              this.drawCube(mat4Transform(pxx, pos[1] + 5.7, pos[2], 0, state.time * 0.5 + idx, -0.35, 0.6, 0.2, 3.2), biome.curbR, biome.curbR);
+            }
+          }
+
+          if (idx % 3 === 0) {
+            const bx = pos[0] + side * (ROAD_HALF_WIDTH + 3.2);
+            const by = pos[1] + 3.2 + Math.sin(state.time * 3 + idx) * 0.5;
+            this.drawCube(
+              mat4Transform(bx, by, pos[2], state.time * 1.4, state.time * 2.1, Math.PI * 0.25, 0.9, 0.9, 0.9),
+              stripeCol,
+              stripeCol
+            );
+          }
+
+          // 4. Ultra Detail: Distant outer horizon megastructure silhouettes
+          if (isUltra && idx % 2 === 1) {
+            const farDist = ROAD_HALF_WIDTH + 28 + seed * 18;
+            const farH = 14 + seed * 34;
+            const fx = pos[0] + side * farDist;
+            this.drawCube(
+              mat4Transform(fx, pos[1] + farH * 0.5 - 1.0, pos[2], 0, 0, 0, 7.5, farH, 6.5),
+              [0.03, 0.02, 0.08],
+              [stripeCol[0] * 0.16, stripeCol[1] * 0.16, stripeCol[2] * 0.16]
+            );
+            this.drawCube(
+              mat4Transform(fx, pos[1] + farH - 0.8, pos[2], 0, 0, 0, 7.7, 0.45, 6.7),
+              stripeCol,
+              [stripeCol[0] * 0.65, stripeCol[1] * 0.65, stripeCol[2] * 0.65]
+            );
+          }
         }
       }
     }
@@ -849,7 +923,7 @@ export class Renderer3D {
     }
   }
 
-  renderKart(x, y, z, yaw, pitch, chassisId, accentColor, trailColor, isBoosting, time) {
+  renderKart(x, y, z, yaw, pitch, chassisId, accentColor, trailColor, isBoosting, time, edition = 'none') {
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
     const localToWorld = (lx, ly, lz, sx, sy, sz, rx = 0, ry = 0) => {
@@ -861,6 +935,29 @@ export class Renderer3D {
     const isDrifter = chassisId === 'drifter';
     const isApex = chassisId === 'apex';
 
+    // Limited Edition Trim Overrides
+    const isFounder = edition === 'founder';
+    const isHolo = edition === 'holo';
+    const isStealth = edition === 'stealth';
+    const isOverdrive = edition === 'overdrive';
+
+    const holoCol = [
+      0.55 + 0.45 * Math.sin(time * 5.2),
+      0.55 + 0.45 * Math.sin(time * 5.2 + 2.09),
+      0.55 + 0.45 * Math.sin(time * 5.2 + 4.18),
+    ];
+    const shellBase = isStealth ? [0.03, 0.03, 0.05] : [0.1, 0.12, 0.24];
+    const effectiveAccent = isFounder
+      ? [1.0, 0.82, 0.22]
+      : isHolo
+      ? holoCol
+      : isStealth
+      ? [1.0, 0.18, 0.32]
+      : isOverdrive
+      ? [0.22, 1.0, 0.56]
+      : accentColor;
+    const effectiveTrail = isFounder ? [1.0, 0.84, 0.28] : isHolo ? holoCol : trailColor;
+
     // Chassis dimensions vary visibly by model!
     const bodyW = isDrifter ? 1.82 : isApex ? 1.42 : 1.56;
     const bodyL = isApex ? 2.85 : isDrifter ? 2.3 : 2.48;
@@ -870,17 +967,17 @@ export class Renderer3D {
     // Main low-slung go-kart chassis
     this.drawCube(
       localToWorld(0, 0.42, 0, bodyW, 0.42, bodyL),
-      [0.1, 0.12, 0.24],
-      [accentColor[0] * 0.28, accentColor[1] * 0.28, accentColor[2] * 0.28]
+      shellBase,
+      [effectiveAccent[0] * 0.28, effectiveAccent[1] * 0.28, effectiveAccent[2] * 0.28]
     );
     // Tapered nose cone
     this.drawCube(
       localToWorld(0, 0.36, -bodyL * 0.5 - noseL * 0.3, noseW, 0.28, noseL),
-      [0.12, 0.14, 0.28],
-      [accentColor[0] * 0.58, accentColor[1] * 0.58, accentColor[2] * 0.58]
+      shellBase,
+      [effectiveAccent[0] * 0.58, effectiveAccent[1] * 0.58, effectiveAccent[2] * 0.58]
     );
-    // Glowing underglow trim strip (uses trailColor for extra customization!)
-    this.drawCube(localToWorld(0, 0.18, 0, bodyW + 0.12, 0.1, bodyL - 0.1), trailColor, trailColor);
+    // Glowing underglow trim strip
+    this.drawCube(localToWorld(0, 0.18, 0, bodyW + 0.12, 0.1, bodyL - 0.1), effectiveTrail, effectiveTrail);
 
     // Bright twin headlights
     this.drawCube(localToWorld(-noseW * 0.35, 0.42, -bodyL * 0.5 - noseL * 0.75, 0.22, 0.14, 0.12), [1, 1, 1], [0.95, 0.98, 1.0]);
@@ -888,23 +985,42 @@ export class Renderer3D {
 
     // Chassis-specific aero details
     if (isDrifter) {
-      // Wide side drift skirts
-      this.drawCube(localToWorld(-bodyW * 0.52, 0.34, 0.15, 0.24, 0.28, 1.5), accentColor, [accentColor[0] * 0.7, accentColor[1] * 0.7, accentColor[2] * 0.7]);
-      this.drawCube(localToWorld(bodyW * 0.52, 0.34, 0.15, 0.24, 0.28, 1.5), accentColor, [accentColor[0] * 0.7, accentColor[1] * 0.7, accentColor[2] * 0.7]);
+      this.drawCube(localToWorld(-bodyW * 0.52, 0.34, 0.15, 0.24, 0.28, 1.5), effectiveAccent, [effectiveAccent[0] * 0.7, effectiveAccent[1] * 0.7, effectiveAccent[2] * 0.7]);
+      this.drawCube(localToWorld(bodyW * 0.52, 0.34, 0.15, 0.24, 0.28, 1.5), effectiveAccent, [effectiveAccent[0] * 0.7, effectiveAccent[1] * 0.7, effectiveAccent[2] * 0.7]);
     } else if (isApex) {
-      // Front aero splitter & central dorsal shark-fin
-      this.drawCube(localToWorld(0, 0.22, -bodyL * 0.5 - noseL * 0.7, 1.65, 0.08, 0.35), accentColor, accentColor);
-      this.drawCube(localToWorld(0, 0.92, 0.7, 0.12, 0.52, 0.95), accentColor, accentColor);
+      this.drawCube(localToWorld(0, 0.22, -bodyL * 0.5 - noseL * 0.7, 1.65, 0.08, 0.35), effectiveAccent, effectiveAccent);
+      this.drawCube(localToWorld(0, 0.92, 0.7, 0.12, 0.52, 0.95), effectiveAccent, effectiveAccent);
+    }
+
+    // Limited Edition Special Attachments
+    if (isFounder) {
+      // Floating golden crown halo beacon + twin gold stabilizer fins
+      this.drawCube(localToWorld(0, 1.72 + Math.sin(time * 4) * 0.06, 0.1, 0.48, 0.14, 0.48), [1, 0.85, 0.2], [1, 0.85, 0.25]);
+      this.drawCube(localToWorld(-bodyW * 0.55, 0.9, 0.95, 0.14, 0.65, 0.75), [1, 0.82, 0.22], [0.95, 0.72, 0.12]);
+      this.drawCube(localToWorld(bodyW * 0.55, 0.9, 0.95, 0.14, 0.65, 0.75), [1, 0.82, 0.22], [0.95, 0.72, 0.12]);
+    } else if (isHolo) {
+      // Iridescent floating halo ring nodes at wingtips
+      this.drawCube(localToWorld(-1.05, 1.05, bodyL * 0.46, 0.22, 0.48, 0.22), holoCol, holoCol);
+      this.drawCube(localToWorld(1.05, 1.05, bodyL * 0.46, 0.22, 0.48, 0.22), holoCol, holoCol);
+    } else if (isStealth) {
+      // Twin laser-red rear blade fins
+      this.drawCube(localToWorld(-0.72, 1.02, bodyL * 0.36, 0.09, 0.72, 1.0), [1, 0.15, 0.28], [1, 0.15, 0.28]);
+      this.drawCube(localToWorld(0.72, 1.02, bodyL * 0.36, 0.09, 0.72, 1.0), [1, 0.15, 0.28], [1, 0.15, 0.28]);
+    } else if (isOverdrive) {
+      // Dual glowing reactor pods & wide energy wing extensions
+      this.drawCube(localToWorld(-0.56, 0.72, 0.62, 0.34, 0.34, 0.95), [0.22, 1.0, 0.56], [0.22, 1.0, 0.56]);
+      this.drawCube(localToWorld(0.56, 0.72, 0.62, 0.34, 0.34, 0.95), [0.22, 1.0, 0.56], [0.22, 1.0, 0.56]);
+      this.drawCube(localToWorld(0, 1.24, bodyL * 0.48, 2.35, 0.09, 0.34), [0.0, 0.95, 1.0], [0.0, 0.95, 1.0]);
     }
 
     // Driver torso & neon visor helmet
     this.drawCube(localToWorld(0, 0.85, 0.12, 0.72, 0.52, 0.65), [0.16, 0.15, 0.3], [0.12, 0.12, 0.22]);
-    this.drawCube(localToWorld(0, 1.28, 0.10, 0.56, 0.52, 0.56), [0.92, 0.96, 1.0], [accentColor[0] * 0.55, accentColor[1] * 0.55, accentColor[2] * 0.55]);
+    this.drawCube(localToWorld(0, 1.28, 0.10, 0.56, 0.52, 0.56), [0.92, 0.96, 1.0], [effectiveAccent[0] * 0.55, effectiveAccent[1] * 0.55, effectiveAccent[2] * 0.55]);
 
     // Rear go-kart wing / spoiler
     const wingY = isApex ? 1.15 : 0.98;
-    const wingW = isDrifter ? 1.98 : 1.7;
-    this.drawCube(localToWorld(0, wingY, bodyL * 0.46, wingW, 0.12, 0.42), accentColor, accentColor);
+    const wingW = isDrifter ? 1.98 : isOverdrive ? 2.15 : 1.7;
+    this.drawCube(localToWorld(0, wingY, bodyL * 0.46, wingW, 0.12, 0.42), effectiveAccent, effectiveAccent);
     this.drawCube(localToWorld(-0.55, 0.72, bodyL * 0.45, 0.12, 0.52, 0.2), [0.15, 0.15, 0.25], [0.2, 0.2, 0.3]);
     this.drawCube(localToWorld(0.55, 0.72, bodyL * 0.45, 0.12, 0.52, 0.2), [0.15, 0.15, 0.25], [0.2, 0.2, 0.3]);
 
@@ -922,13 +1038,13 @@ export class Renderer3D {
     ];
     for (const [wx, wy, wz] of wheelOffsets) {
       this.drawCube(localToWorld(wx, wy, wz, 0.38, 0.58, 0.64), [0.06, 0.06, 0.09], [0.02, 0.02, 0.04]);
-      this.drawCube(localToWorld(wx * 1.06, wy, wz, 0.1, 0.3, 0.32), accentColor, accentColor);
+      this.drawCube(localToWorld(wx * 1.06, wy, wz, 0.1, 0.3, 0.32), effectiveAccent, effectiveAccent);
     }
 
     // Twin Exhaust Flame Jets
     const flameLen = isBoosting ? 1.7 + Math.sin(time * 40) * 0.35 : 0.46 + Math.sin(time * 28) * 0.12;
-    this.drawCube(localToWorld(-0.36, 0.46, bodyL * 0.52 + flameLen * 0.4, 0.22, 0.22, flameLen), trailColor, trailColor);
-    this.drawCube(localToWorld(0.36, 0.46, bodyL * 0.52 + flameLen * 0.4, 0.22, 0.22, flameLen), trailColor, trailColor);
+    this.drawCube(localToWorld(-0.36, 0.46, bodyL * 0.52 + flameLen * 0.4, 0.22, 0.22, flameLen), effectiveTrail, effectiveTrail);
+    this.drawCube(localToWorld(0.36, 0.46, bodyL * 0.52 + flameLen * 0.4, 0.22, 0.22, flameLen), effectiveTrail, effectiveTrail);
   }
 
   drawCube(modelMat, color, emissive) {

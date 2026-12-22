@@ -37,6 +37,53 @@ export const TRAIL_STYLES = {
   rainbow: { id: 'rainbow', label: 'PRISM RAINBOW' },
   plasma: { id: 'plasma', label: 'PLASMA FIRE' },
   ice: { id: 'ice', label: 'ICE PULSE' },
+  supernova: { id: 'supernova', label: 'SUPERNOVA GOLD' },
+};
+
+// Limited Edition Collector Trim & Aero Packs
+export const LIMITED_EDITIONS = {
+  none: {
+    id: 'none',
+    label: 'STANDARD',
+    tag: 'BASE',
+    desc: 'Factory-spec neon kart frame with standard rear wing and side trim.',
+    accentHex: '#00f5ff',
+  },
+  founder: {
+    id: 'founder',
+    label: "FOUNDER'S GOLD",
+    tag: '001/100',
+    desc: 'Collector gold crest, crown halo beacon, twin gold rear fins, and warm specular trim.',
+    accentHex: '#ffd43b',
+  },
+  holo: {
+    id: 'holo',
+    label: 'HOLO-PRISM 01',
+    tag: 'LTD ED',
+    desc: 'Phase-shifting iridescent body trim, pulsing prismatic wing tips, and aurora underglow.',
+    accentHex: '#ff2bd6',
+  },
+  stealth: {
+    id: 'stealth',
+    label: 'MIDNIGHT STEALTH',
+    tag: 'PROTO',
+    desc: 'Matte obsidian carbon shell with razor laser-red edge accents and twin blade spoilers.',
+    accentHex: '#ff3355',
+  },
+  overdrive: {
+    id: 'overdrive',
+    label: 'OVERDRIVE APEX',
+    tag: 'ULTRA',
+    desc: 'Wide energy-wing aero kit, glowing dual reactor pods, and high-voltage trim rails.',
+    accentHex: '#39ff88',
+  },
+};
+
+// Landscape Scenery Detail Density
+export const LANDSCAPE_DETAILS = {
+  minimal: { id: 'minimal', label: 'MINIMAL' },
+  standard: { id: 'standard', label: 'STANDARD' },
+  ultra: { id: 'ultra', label: 'ULTRA DETAIL' },
 };
 
 // Dynamic Neon Biomes (cycle every 500m in Auto mode, or lockable in Garage)
@@ -201,7 +248,9 @@ const DEFAULT_CONFIG = {
   chassis: 'interceptor',
   color: 'cyan',
   trail: 'match',
+  edition: 'none',
   biomeMode: 'auto',
+  landscapeDetail: 'ultra',
   difficulty: 'pro',
   pipView: 'standard',
 };
@@ -276,6 +325,10 @@ export class GameState {
   }
 
   getTrailColor(time, isBoosting, driftTier) {
+    if (this.config.trail === 'supernova') {
+      const pulse = 0.75 + 0.25 * Math.sin(time * 10.0);
+      return [1.0, 0.78 * pulse, 0.18 * pulse];
+    }
     if (this.config.trail === 'rainbow') {
       const r = 0.55 + 0.45 * Math.sin(time * 7.0);
       const g = 0.55 + 0.45 * Math.sin(time * 7.0 + 2.09);
