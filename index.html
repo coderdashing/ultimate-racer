@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>NEON KART INFINITY — 3D Infinite Go-Kart Racer</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2305020f'/><path d='M6 22L16 6l10 16H6z' fill='%2300f5ff'/></svg>" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -45,10 +46,11 @@
       </div>
 
       <div class="hud-center-core">
-        <div id="hud-item-slot" class="item-slot" title="Held Go-Kart Item (Press E / W / Up)">
-          <span class="item-slot-label">ITEM</span>
+        <div id="hud-item-slot" class="item-slot" title="LIFO Power-Up Stack (Press E / W / Up to activate top)">
+          <span id="hud-item-label" class="item-slot-label">STACK (0)</span>
           <span id="hud-item-icon" class="item-icon">—</span>
           <span id="hud-item-name" class="item-name">EMPTY</span>
+          <span id="hud-item-queue" class="item-queue"></span>
         </div>
         <div class="hud-speed-block">
           <span id="hud-speed" class="speed-num">0</span>
@@ -66,6 +68,10 @@
           <span class="hud-k">BEST</span>
           <span id="hud-best" class="hud-v neon-magenta">0</span>
         </div>
+        <div class="hud-metric">
+          <span class="hud-k">FPS</span>
+          <span id="hud-fps" class="hud-v">60</span>
+        </div>
         <button id="btn-biome-hud" class="hud-metric hud-zone-btn" type="button" title="Click or press B to change environment">
           <span class="hud-k">ZONE</span>
           <span id="hud-biome" class="hud-v hud-zone-val">SUNSET</span>
@@ -74,6 +80,39 @@
         <button id="btn-mute" class="icon-btn" type="button" title="Toggle Audio (M)">SFX ON</button>
       </div>
     </header>
+
+    <!-- Top-Right Corner Controls: Pause Button & Driver Presence Guard -->
+    <div id="corner-controls" class="corner-controls">
+      <button id="btn-pause-corner" class="corner-pause-btn" type="button" title="Pause or Resume Race (P)">
+        ⏸ PAUSE <kbd>P</kbd>
+      </button>
+      <button id="btn-driver-guard" class="corner-guard-btn" type="button" title="Open Driver Presence &amp; Camera Guard">
+        <span id="driver-guard-dot" class="guard-dot"></span>
+        <span id="driver-guard-label">DRIVER GUARD</span>
+      </button>
+    </div>
+
+    <!-- Compact Driver Monitor Mini-Panel (visible when Driver Guard is active) -->
+    <aside id="driver-mini-panel" class="driver-mini-panel hidden" aria-label="Driver Presence Monitor">
+      <div class="driver-mini-media">
+        <canvas id="mini-bust-canvas" class="driver-mini-feed" width="88" height="88"></canvas>
+        <video id="driver-video" class="driver-mini-feed hidden" autoplay playsinline muted></video>
+        <div id="driver-cam-off-badge" class="driver-cam-off-badge hidden">CAM OFF</div>
+      </div>
+      <div class="driver-mini-info">
+        <div id="driver-mini-status" class="driver-mini-status">TEST BUST ACTIVE</div>
+        <div class="driver-mini-actions">
+          <button id="btn-sim-lookaway" class="mini-action-btn" type="button" title="Simulate looking away in Bust Test Mode">LOOK AWAY</button>
+          <button id="btn-switch-camera" class="mini-action-btn mini-action-cam" type="button" title="Enable Live Webcam">USE CAM</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Hazard Attention Warning Banner (Barrier / Car Ahead while inattentive) -->
+    <div id="driver-warning-banner" class="driver-warning-banner hidden" role="alert" aria-live="assertive"></div>
+
+    <!-- Active Power-Ups In-Use Indicator Strip -->
+    <div id="active-powerups" class="active-powerups" aria-live="polite"></div>
 
     <!-- Live Event Banner (Near Miss / Mini-Turbo / Item Pickup / Airtime) -->
     <div id="event-toast" class="event-toast" aria-live="polite"></div>
@@ -91,6 +130,14 @@
         <button id="btn-bbox-toggle" class="icon-btn bbox-toggle-btn" type="button" title="Toggle NPC Bounding Boxes (B)">
           BBOX: OFF
         </button>
+        <div id="hud-lane-pill" class="lane-pill" title="Detected marked-road lane & predicted target lane">
+          <span class="lane-pill-k">LANE</span>
+          <span id="hud-lane-val" class="lane-pill-v">2/4</span>
+        </div>
+        <div id="hud-prox-pill" class="prox-pill" title="Closest opponent vehicle distance and speed">
+          <span class="lane-pill-k">NEAREST</span>
+          <span id="hud-prox-val" class="prox-pill-v">—</span>
+        </div>
       </div>
       <div class="controls-hint">
         <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
@@ -116,27 +163,108 @@
           blast rival karts, and track every lane across synchronized 3D, vertical-scroll, and horizontal-scroll views.
         </p>
         <div class="feature-grid">
-          <div class="feat"><strong>DRIFT &amp; TURBO</strong><span>Hold Shift/Space in turns to charge Cyan → Orange → Magenta boost</span></div>
-          <div class="feat"><strong>KART ITEMS</strong><span>Hit glowing ? boxes for Nitro, Shield, Plasma Shell &amp; Coin Magnet</span></div>
-          <div class="feat"><strong>TRIPLE VIEW</strong><span>Full 3D + top-left Vertical Scroll + top-right Horizontal Scroll</span></div>
+          <div class="feat"><strong>DRIVE ANYWHERE</strong><span>Steer on marked lanes or veer off-road to dodge barriers &amp; bad drivers</span></div>
+          <div class="feat"><strong>POWER-UP STACK</strong><span>Collect yellow tokens &amp; colored cubes into your LIFO stack; press W/E to fire top</span></div>
+          <div class="feat"><strong>TRIPLE VIEW + RADAR</strong><span>3D chase + top-left Vertical &amp; top-right Horizontal views + braking alerts (B)</span></div>
         </div>
         <div class="btn-row">
           <button id="btn-start" class="primary-btn" type="button">LAUNCH RACE</button>
+          <button id="btn-open-driver-dialog" class="secondary-btn" type="button">DRIVER GUARD</button>
           <button id="btn-open-garage" class="secondary-btn" type="button">GARAGE</button>
         </div>
-        <div class="hint-line">Press <kbd>SPACE</kbd> or <kbd>ENTER</kbd> to start &bull; <kbd>G</kbd> for Garage</div>
+        <div class="hint-line">Press <kbd>SPACE</kbd> or <kbd>ENTER</kbd> to start &bull; <kbd>G</kbd> for Garage &bull; <kbd>P</kbd> to Pause</div>
+      </div>
+    </div>
+
+    <!-- Driver Presence & Physical Feature Confirmation Dialog (Random Bust Test + Live Camera) -->
+    <div id="overlay-driver-dialog" class="overlay" role="dialog" aria-modal="true" aria-labelledby="driver-dialog-title">
+      <div class="modal-card modal-driver">
+        <div class="badge" id="driver-dialog-badge">DRIVER PRESENCE &bull; TEST BUST MODE</div>
+        <h2 id="driver-dialog-title" class="modal-title">ENABLE DRIVER GUARD?</h2>
+        <p class="subtitle driver-dialog-desc">
+          Store your physical features locally to verify you are the active driver.
+          If you stop playing or looking, you will get a warning whenever a barrier or car approaches&mdash;even while you keep driving.
+          After 5s of no response, the camera turns off; if it happens consecutively again, the game pauses.
+        </p>
+
+        <div class="driver-preview-wrap">
+          <div class="driver-preview-frame">
+            <canvas id="bust-preview-canvas" width="220" height="220" aria-label="Randomly generated test driver bust"></canvas>
+            <video id="dialog-camera-preview" class="hidden" autoplay playsinline muted></video>
+          </div>
+          <div class="driver-preview-meta">
+            <div class="driver-meta-row">
+              <span class="driver-meta-k">SOURCE</span>
+              <span id="driver-source-val" class="driver-meta-v neon-cyan">RANDOM TEST BUST</span>
+            </div>
+            <div class="driver-meta-row">
+              <span class="driver-meta-k">FEATURE PROFILE</span>
+              <span id="bust-feature-summary" class="driver-meta-v">112D LOCAL VECTOR</span>
+            </div>
+            <div class="driver-meta-row">
+              <span class="driver-meta-k">PRIVACY</span>
+              <span class="driver-meta-v">100% ON-DEVICE</span>
+            </div>
+            <div class="driver-preview-btns">
+              <button id="btn-randomize-bust" class="icon-btn" type="button">RANDOMIZE BUST</button>
+              <button id="btn-dialog-use-cam" class="icon-btn" type="button">SWITCH TO CAMERA</button>
+            </div>
+            <div id="driver-dialog-error" class="driver-dialog-error hidden"></div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-driver-yes" class="primary-btn" type="button">YES &mdash; STORE &amp; ENABLE</button>
+          <button id="btn-driver-no" class="secondary-btn" type="button">NO &mdash; SKIP</button>
+        </div>
       </div>
     </div>
 
     <!-- Pause Overlay -->
     <div id="overlay-pause" class="overlay">
-      <div class="modal-card modal-compact">
+      <div class="modal-card modal-pause">
         <h2 class="modal-title">PAUSED</h2>
-        <p class="subtitle">Engine idling on the neon grid.</p>
-        <div class="btn-row">
+        <p id="pause-subtitle" class="subtitle">Engine idling on the neon grid.</p>
+
+        <div class="pause-settings" aria-label="Quick Settings">
+          <div class="pause-settings-title">QUICK SETTINGS</div>
+          <div class="pause-settings-grid">
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">AUDIO SFX</span>
+              <button id="btn-pause-mute" class="chip-btn active" type="button">ON</button>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">NPC BBOX</span>
+              <button id="btn-pause-bbox" class="chip-btn" type="button">OFF</button>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">DIFFICULTY</span>
+              <div id="pause-opt-difficulty" class="pause-chip-inline"></div>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">CORNER VIEW</span>
+              <button id="btn-pause-pip" class="chip-btn" type="button">STANDARD</button>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">ZONE</span>
+              <button id="btn-pause-biome" class="chip-btn" type="button">SUNSET</button>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">CAMERA</span>
+              <button id="btn-pause-camera" class="chip-btn" type="button">OFF</button>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">DRIVER GUARD</span>
+              <button id="btn-pause-driver" class="chip-btn" type="button">CONFIGURE</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-row btn-row-wrap">
           <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
           <button id="btn-garage-pause" class="secondary-btn" type="button">GARAGE</button>
           <button id="btn-restart-pause" class="secondary-btn" type="button">RESTART</button>
+          <button id="btn-title-pause" class="secondary-btn btn-subtle" type="button">TITLE SCREEN</button>
         </div>
       </div>
     </div>
@@ -144,8 +272,9 @@
     <!-- Game Over Overlay -->
     <div id="overlay-gameover" class="overlay">
       <div class="modal-card">
-        <div class="badge badge-danger">RUN COMPLETE</div>
-        <h2 class="modal-title">WIPEOUT ON THE GRID</h2>
+        <div class="badge badge-danger" id="go-badge">RUN COMPLETE</div>
+        <h2 class="modal-title" id="go-title">WIPEOUT ON THE GRID</h2>
+        <p id="go-subtitle" class="subtitle hidden"></p>
         <div class="stats-grid">
           <div class="stat-box"><span class="stat-k">FINAL SCORE</span><span id="go-score" class="stat-v neon-cyan">0</span></div>
           <div class="stat-box"><span class="stat-k">DISTANCE</span><span id="go-dist" class="stat-v">0m</span></div>
@@ -157,6 +286,21 @@
           <button id="btn-garage-go" class="secondary-btn" type="button">GARAGE</button>
         </div>
         <div class="hint-line">Press <kbd>R</kbd> or <kbd>SPACE</kbd> to restart</div>
+      </div>
+    </div>
+
+    <!-- Continue Camera Choice Dialog (shown when continuing after a round ends with Driver Guard enabled) -->
+    <div id="overlay-camera-continue" class="overlay" role="dialog" aria-modal="true" aria-labelledby="cam-continue-title">
+      <div class="modal-card modal-compact">
+        <div class="badge">DRIVER GUARD</div>
+        <h2 id="cam-continue-title" class="modal-title">KEEP CAMERA ON?</h2>
+        <p class="subtitle">
+          Choose whether to keep camera monitoring active for the next round.
+        </p>
+        <div class="btn-row btn-row-wrap">
+          <button id="btn-cam-keep-on" class="primary-btn" type="button">YES &mdash; KEEP ON</button>
+          <button id="btn-cam-turn-off" class="secondary-btn" type="button">NO &mdash; TURN OFF</button>
+        </div>
       </div>
     </div>
 

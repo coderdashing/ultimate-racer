@@ -1,16 +1,173 @@
 // Shared Neon Go-Kart Infinite Racing Simulation Engine
 // Features competitive named NPC pack with AI racing & slipstream drafting,
 // dynamic neon biomes, and customizable kart chassis/livery/trail/difficulty.
+//
+// All racers (local player, AI NPCs, future remote players) share one vehicle shape and
+// interact through src/vehicleInteractions.js, so online opponents can be added later by
+// feeding network snapshots into state.net (MultiplayerBridge) with no gameplay changes.
+
+import {
+  CONTROLLERS,
+  MultiplayerBridge,
+  applyVehicleEffect,
+  computeProximity,
+  createOpponentVehicle,
+  isLocal,
+  isVehicleDisabled,
+} from './vehicleInteractions.js';
 
 export const ROAD_HALF_WIDTH = 6.5; // Total road width = 13.0m
 export const LANES = [-0.72, -0.24, 0.24, 0.72];
+export const LANE_LINES = [-1.0, -0.5, 0.0, 0.5, 1.0];
+
+// Returns 0..3 for the 4 marked lanes on the highway ([-1,-0.5], [-0.5,0], [0,0.5], [0.5,1]),
+// or null when off-road / unpaved (|normX| > 1.0).
+export function detectLaneIndex(normX) {
+  if (normX < -1.0 || normX > 1.0) return null;
+  if (normX < -0.5) return 0;
+  if (normX < 0.0) return 1;
+  if (normX < 0.5) return 2;
+  return 3;
+}
 
 export const ITEM_TYPES = {
-  TURBO: { id: 'TURBO', name: 'NITRO', icon: '⚡', color: '#00f5ff' },
-  SHIELD: { id: 'SHIELD', name: 'AEGIS', icon: '🛡️', color: '#39ff88' },
-  PLASMA: { id: 'PLASMA', name: 'PLASMA', icon: '☄️', color: '#ff2bd6' },
-  MAGNET: { id: 'MAGNET', name: 'MAGNET', icon: '🧲', color: '#ffd43b' },
+  // w: [weight when leading, weight when at the back of the pack]
+  TURBO: { id: 'TURBO', name: 'NITRO', icon: '⚡', color: '#00f5ff', duration: 2.8, kind: 'boost', w: [10, 16] },
+  SHIELD: { id: 'SHIELD', name: 'AEGIS', icon: '🛡️', color: '#39ff88', duration: 0, kind: 'defense', w: [14, 8] },
+  PLASMA: { id: 'PLASMA', name: 'PLASMA', icon: '☄️', color: '#ff2bd6', duration: 0, kind: 'attack', w: [12, 12] },
+  MAGNET: { id: 'MAGNET', name: 'MAGNET', icon: '🧲', color: '#ffd43b', duration: 6.5, kind: 'utility', w: [12, 6] },
+  PHASE: { id: 'PHASE', name: 'GHOST', icon: '👻', color: '#ad57ff', duration: 4.5, kind: 'defense', w: [8, 10] },
+  OVERCLOCK: { id: 'OVERCLOCK', name: '2X SCORE', icon: '💎', color: '#ff8f14', duration: 7.0, kind: 'utility', w: [10, 5] },
+  TRIPLE: { id: 'TRIPLE', name: 'TRI-SHOT', icon: '🎯', color: '#ff4fa3', duration: 0, kind: 'attack', w: [3, 12] },
+  MINE: { id: 'MINE', name: 'PULSE MINE', icon: '💣', color: '#ff3355', duration: 0, kind: 'trap', w: [14, 6] },
+  SHOCKWAVE: { id: 'SHOCKWAVE', name: 'SHOCKWAVE', icon: '💥', color: '#73f2ff', duration: 0, kind: 'attack', w: [4, 10] },
+  EMP: { id: 'EMP', name: 'EMP BURST', icon: '📡', color: '#b87aff', duration: 3.2, kind: 'attack', w: [1, 9] },
+  WARP: { id: 'WARP', name: 'WARP JUMP', icon: '🌀', color: '#00ffd0', duration: 0, kind: 'boost', w: [1, 10] },
+  REPAIR: { id: 'REPAIR', name: 'REPAIR KIT', icon: '🔧', color: '#39ff88', duration: 0, kind: 'utility', w: [4, 10] },
 };
+
+export const SHOCKWAVE_RADIUS_M = 20;
+export const EMP_RANGE_M = 160;
+export const WARP_DISTANCE_M = 45;
+
+// Position-weighted item roll (racers further back get stronger catch-up items)
+export function rollItemForRank(rank, totalRacers) {
+  const t = totalRacers > 1 ? Math.min(1, Math.max(0, (rank - 1) / (totalRacers - 1))) : 0;
+  const entries = Object.values(ITEM_TYPES).map((it) => ({ id: it.id, w: it.w[0] + (it.w[1] - it.w[0]) * t }));
+  const total = entries.reduce((s, e) => s + e.w, 0);
+  let roll = Math.random() * total;
+  for (const e of entries) {
+    roll -= e.w;
+    if (roll <= 0) return e.id;
+  }
+  return entries[entries.length - 1].id;
+}
+
+// Fixed preset bounding-box dimensions for default NPC shapes
+export const DEFAULT_NPC_BOUNDS = {
+  interceptor: { w: 2.2, h: 1.75, l: 3.2, yOffset: 0.875, color: [0.22, 1.0, 0.53] },
+  drifter: { w: 2.45, h: 1.75, l: 3.2, yOffset: 0.875, color: [0.22, 1.0, 0.53] },
+  apex: { w: 2.05, h: 1.8, l: 3.9, yOffset: 0.9, color: [0.22, 1.0, 0.53] },
+  cyberTruck: { w: 2.75, h: 2.35, l: 4.5, yOffset: 1.18, color: [0.22, 1.0, 0.53] },
+  semiRig: { w: 2.95, h: 3.2, l: 6.8, yOffset: 1.6, color: [0.22, 1.0, 0.53] },
+  cyberBus: { w: 2.8, h: 2.85, l: 5.8, yOffset: 1.42, color: [0.22, 1.0, 0.53] },
+  motoBike: { w: 1.15, h: 1.45, l: 2.5, yOffset: 0.72, color: [0.22, 1.0, 0.53] },
+  trikeMech: { w: 2.65, h: 1.65, l: 3.4, yOffset: 0.82, color: [0.22, 1.0, 0.53] },
+  hoverPod: { w: 2.3, h: 1.45, l: 3.6, yOffset: 0.92, color: [0.22, 1.0, 0.53] },
+  microBuggy: { w: 1.85, h: 1.65, l: 2.55, yOffset: 0.82, color: [0.22, 1.0, 0.53] },
+  outrunner: { w: 1.15, h: 1.15, l: 2.9, yOffset: 0.2, color: [0.0, 0.96, 1.0] },
+  drone: { w: 2.4, h: 0.95, l: 1.35, yOffset: 0.05, color: [1.0, 0.85, 0.22] },
+  skyCruiser: { w: 2.8, h: 1.1, l: 6.2, yOffset: 0.0, color: [1.0, 0.28, 0.86] },
+};
+
+// In-place array compaction to despawn physical elements with zero per-frame array allocations
+// and explicit reference clearing so GC can immediately reclaim despawned objects.
+function compactInPlace(arr, keepFn) {
+  let write = 0;
+  for (let read = 0; read < arr.length; read++) {
+    const item = arr[read];
+    if (keepFn(item)) {
+      if (write !== read) arr[write] = item;
+      write++;
+    } else if (item && typeof item === 'object') {
+      // Clear any nested references before releasing slot
+      item.palette = null;
+      item.color = null;
+    }
+  }
+  arr.length = write;
+}
+
+const MAX_PARTICLES = 240;
+const MAX_PROJECTILES = 48;
+const MAX_MINES = 36;
+const MAX_OUTBOUND_EVENTS = 128;
+
+/**
+ * Returns bounding box dimensions for an NPC vehicle:
+ * - Default shapes use the exact preset dimensions in DEFAULT_NPC_BOUNDS.
+ * - AI-generated NPCs compute their box size dynamically from aiParts / meshVertices / aiScale.
+ */
+export function getNpcBoundingBox(entity) {
+  if (entity && entity.isAiGenerated) {
+    if (Array.isArray(entity.meshVertices) && entity.meshVertices.length >= 3) {
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (const v of entity.meshVertices) {
+        if (v[0] < minX) minX = v[0];
+        if (v[1] < minY) minY = v[1];
+        if (v[2] < minZ) minZ = v[2];
+        if (v[0] > maxX) maxX = v[0];
+        if (v[1] > maxY) maxY = v[1];
+        if (v[2] > maxZ) maxZ = v[2];
+      }
+      return {
+        w: Math.max(0.6, maxX - minX + 0.3),
+        h: Math.max(0.6, maxY - minY + 0.25),
+        l: Math.max(0.8, maxZ - minZ + 0.35),
+        yOffset: (minY + maxY) * 0.5,
+        color: entity.bboxColor || [1.0, 0.84, 0.2],
+        computed: true,
+      };
+    }
+    if (Array.isArray(entity.aiParts) && entity.aiParts.length > 0) {
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (const part of entity.aiParts) {
+        const [px = 0, py = 0, pz = 0] = part.pos || [];
+        const [sx = 1, sy = 1, sz = 1] = part.size || [];
+        minX = Math.min(minX, px - sx * 0.5);
+        maxX = Math.max(maxX, px + sx * 0.5);
+        minY = Math.min(minY, py - sy * 0.5);
+        maxY = Math.max(maxY, py + sy * 0.5);
+        minZ = Math.min(minZ, pz - sz * 0.5);
+        maxZ = Math.max(maxZ, pz + sz * 0.5);
+      }
+      return {
+        w: Math.max(0.6, maxX - minX + 0.28),
+        h: Math.max(0.6, maxY - minY + 0.24),
+        l: Math.max(0.8, maxZ - minZ + 0.32),
+        yOffset: (minY + maxY) * 0.5,
+        color: entity.bboxColor || [1.0, 0.84, 0.2],
+        computed: true,
+      };
+    }
+    const baseKey = entity.kind || entity.chassis || 'interceptor';
+    const base = DEFAULT_NPC_BOUNDS[baseKey] || DEFAULT_NPC_BOUNDS.interceptor;
+    const sc = entity.aiScale || [1, 1, 1];
+    return {
+      w: base.w * sc[0],
+      h: base.h * sc[1],
+      l: base.l * sc[2],
+      yOffset: base.yOffset * sc[1],
+      color: entity.bboxColor || [1.0, 0.84, 0.2],
+      computed: true,
+    };
+  }
+
+  const key = (entity && (entity.kind || entity.chassis)) || 'interceptor';
+  return { ...(DEFAULT_NPC_BOUNDS[key] || DEFAULT_NPC_BOUNDS.interceptor), computed: false };
+}
 
 const ITEM_KEYS = Object.keys(ITEM_TYPES);
 
@@ -223,9 +380,9 @@ export const BIOMES = {
 export const BIOME_ORDER = ['sunset', 'toxic', 'solar', 'arctic', 'orbital'];
 
 export const DIFFICULTY_LEVELS = {
-  cruise: { id: 'cruise', label: 'CRUISE', npcPace: 0.93, barrierMult: 0.78, scoreMult: 0.85 },
-  pro: { id: 'pro', label: 'PRO', npcPace: 1.0, barrierMult: 1.0, scoreMult: 1.0 },
-  hyper: { id: 'hyper', label: 'HYPER', npcPace: 1.07, barrierMult: 1.28, scoreMult: 1.35 },
+  cruise: { id: 'cruise', label: 'CRUISE', npcPace: 0.93, barrierMult: 0.78, scoreMult: 0.85, npcItemRate: 0.6 },
+  pro: { id: 'pro', label: 'PRO', npcPace: 1.0, barrierMult: 1.0, scoreMult: 1.0, npcItemRate: 1.0 },
+  hyper: { id: 'hyper', label: 'HYPER', npcPace: 1.07, barrierMult: 1.28, scoreMult: 1.35, npcItemRate: 1.45 },
 };
 
 export const PIP_MODES = {
@@ -233,15 +390,17 @@ export const PIP_MODES = {
   wide: { id: 'wide', label: 'TACTICAL WIDE', aheadV: 165, aheadH: 190 },
 };
 
-// Named Competitive NPC Roster (7 AI racers competing with the player for 1st–8th!)
+// Diverse Competitive NPC Roster (varied non-sedan vehicle classes regardless of user choice + bad drivers!)
 const NPC_ROSTER = [
-  { name: 'VEX-01', chassis: 'apex', body: [1.0, 0.18, 0.55], hex: '#ff2e8c', style: 'speedster', skill: 1.03 },
-  { name: 'NOVA', chassis: 'drifter', body: [0.22, 1.0, 0.53], hex: '#39ff88', style: 'drifter', skill: 1.01 },
-  { name: 'KAIRO', chassis: 'interceptor', body: [1.0, 0.56, 0.08], hex: '#ff8f14', style: 'hunter', skill: 0.99 },
-  { name: 'LYRA', chassis: 'apex', body: [0.68, 0.34, 1.0], hex: '#ad57ff', style: 'speedster', skill: 1.02 },
-  { name: 'ZED-9', chassis: 'drifter', body: [1.0, 0.84, 0.2], hex: '#ffd633', style: 'blocker', skill: 0.97 },
-  { name: 'PULSE', chassis: 'interceptor', body: [1.0, 0.25, 0.35], hex: '#ff4059', style: 'hunter', skill: 0.98 },
-  { name: 'ORION', chassis: 'drifter', body: [0.42, 0.78, 1.0], hex: '#6bc7ff', style: 'drifter', skill: 0.96 },
+  { name: 'TITAN', chassis: 'semiRig', body: [1.0, 0.42, 0.08], hex: '#ff6b14', style: 'blocker', skill: 0.95 },
+  { name: 'METRO-9', chassis: 'cyberBus', body: [0.0, 0.86, 1.0], hex: '#00dbff', style: 'brakeChecker', skill: 0.93 },
+  { name: 'BLADE', chassis: 'motoBike', body: [1.0, 0.16, 0.62], hex: '#ff299e', style: 'speedster', skill: 1.04 },
+  { name: 'NOVA', chassis: 'hoverPod', body: [0.22, 1.0, 0.53], hex: '#39ff88', style: 'drifter', skill: 1.01 },
+  { name: 'GLITCH', chassis: 'microBuggy', body: [1.0, 0.84, 0.2], hex: '#ffd633', style: 'erratic', skill: 0.98 },
+  { name: 'KRUSHER', chassis: 'trikeMech', body: [0.68, 0.34, 1.0], hex: '#ad57ff', style: 'hunter', skill: 1.02 },
+  { name: 'SLUG-7', chassis: 'cyberTruck', body: [1.0, 0.25, 0.35], hex: '#ff4059', style: 'brakeChecker', skill: 0.94 },
+  { name: 'CHAOS', chassis: 'motoBike', body: [1.0, 0.32, 0.82], hex: '#ff52d1', style: 'erratic', skill: 0.99 },
+  { name: 'ORION', chassis: 'trikeMech', body: [0.0, 0.95, 0.82], hex: '#00f2d1', style: 'drifter', skill: 1.0 },
 ];
 
 const DEFAULT_CONFIG = {
@@ -291,7 +450,16 @@ export class GameState {
     this.config = loadConfig();
     this.mode = 'start'; // 'start' | 'playing' | 'paused' | 'gameover'
     this.toast = { text: '', color: '#00f5ff', timer: 0 };
+    // Unique per client so remote peers can address this player
+    this.localPlayerId = `p-${Math.random().toString(36).slice(2, 10)}`;
+    this.outboundEvents = [];
+    this.net = new MultiplayerBridge(this);
     this.reset();
+  }
+
+  /** Every racer on the track, including the local player (same shape for all). */
+  getAllVehicles() {
+    return [this.player, ...this.rivals];
   }
 
   saveConfig(patch) {
@@ -365,9 +533,23 @@ export class GameState {
     this.playerRank = 5;
     this.totalRacers = NPC_ROSTER.length + 1;
     this.lastBiomeId = this.getActiveBiome().id;
+    this.pathPrediction = {
+      currentLane: 2,
+      predictedLane: 2,
+      surfaceMode: 'MARKED',
+      activeLineIndices: [2, 3],
+      lineHeat: [0, 0, 1, 1, 0],
+      points: [],
+      laneShift: false,
+    };
 
-    // Player kart state
+    // Player kart state (shares the vehicle shape used by NPCs and remote racers)
     this.player = {
+      id: this.localPlayerId,
+      name: 'YOU',
+      controller: CONTROLLERS.LOCAL,
+      slowTimer: 0,
+      slowFactor: 1,
       z: 0,
       x: 0,
       vx: 0,
@@ -383,11 +565,14 @@ export class GameState {
       boostPower: 0,
       turboRamTimer: 0,
       magnetTimer: 0,
+      phaseTimer: 0,
+      overclockTimer: 0,
       shieldActive: false,
       invulnTimer: 0,
+      lastCollisionTime: -1,
       hearts: 3,
       maxHearts: 3,
-      heldItem: null,
+      itemStack: [], // LIFO stack: collected power-ups stay until activated; top activates first
       wheelSpin: 0,
       airborne: false,
       trickReady: false,
@@ -406,53 +591,29 @@ export class GameState {
     this.rivals = [];
     this.ambientNpcs = [];
     this.projectiles = [];
+    this.mines = [];
+    this.activeFx = [];
     this.particles = [];
+    this.outboundEvents = [];
+    this.proximity = { nearest: null, ahead: null, behind: null, all: [] };
 
     this.nextSpawnZ = 42;
     this.entityIdCounter = 1;
 
-    // Spawn ambient NPCs everywhere: off-road hover-bikers, overhead camera drones, and sky-cruisers
-    for (let i = 0; i < 6; i++) {
+    // Keep ambient background traffic minimal & calm so players aren't distracted
+    for (let i = 0; i < 2; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       this.ambientNpcs.push({
         id: this.entityIdCounter++,
         kind: 'outrunner',
         side,
-        x: side * (1.45 + (i % 3) * 0.45),
+        x: side * 2.15,
         y: 0.45,
-        z: 15 + i * 36,
-        speedOffset: 4 + (i % 3) * 6,
-        phase: i * 1.4,
+        z: 40 + i * 95,
+        speedOffset: 6,
+        phase: i * 1.8,
         color: side < 0 ? [0.0, 0.95, 1.0] : [1.0, 0.25, 0.85],
         hex: side < 0 ? '#00f5ff' : '#ff40d9',
-      });
-    }
-    for (let i = 0; i < 4; i++) {
-      this.ambientNpcs.push({
-        id: this.entityIdCounter++,
-        kind: 'drone',
-        side: i % 2 === 0 ? -1 : 1,
-        x: (i % 2 === 0 ? -1 : 1) * 1.15,
-        y: 4.4 + (i % 2) * 1.6,
-        z: 22 + i * 48,
-        speedOffset: 10 + i * 3,
-        phase: i * 2.1,
-        color: [1.0, 0.84, 0.22],
-        hex: '#ffd638',
-      });
-    }
-    for (let i = 0; i < 4; i++) {
-      this.ambientNpcs.push({
-        id: this.entityIdCounter++,
-        kind: 'skyCruiser',
-        side: i % 2 === 0 ? -1 : 1,
-        x: (i - 1.5) * 1.6,
-        y: 12.5 + (i % 3) * 2.4,
-        z: 40 + i * 55,
-        speedOffset: 38 + i * 8,
-        phase: i * 1.7,
-        color: i % 2 === 0 ? [0.45, 0.95, 1.0] : [1.0, 0.2, 0.65],
-        hex: i % 2 === 0 ? '#73f2ff' : '#ff33a6',
       });
     }
 
@@ -461,28 +622,34 @@ export class GameState {
       const laneX = LANES[idx % LANES.length];
       // Place 4 ahead and 3 slightly behind/alongside at start
       const startZ = (idx - 2) * 16 + 18;
-      this.rivals.push({
-        id: this.entityIdCounter++,
-        name: npc.name,
-        chassis: npc.chassis,
-        style: npc.style,
-        skill: npc.skill,
-        x: laneX,
-        targetX: laneX,
-        z: startZ,
-        speed: 46 + idx * 1.4,
-        driftAngle: 0,
-        boostTimer: 0,
-        palette: { body: npc.body, hex: npc.hex },
-        laneTimer: 1.2 + Math.random() * 2.0,
-        spunOut: 0,
-        nearMissed: false,
-        rank: idx + 1,
-      });
+      this.rivals.push(
+        createOpponentVehicle({
+          id: this.entityIdCounter++,
+          name: npc.name,
+          controller: CONTROLLERS.AI,
+          chassis: npc.chassis,
+          style: npc.style,
+          skill: npc.skill,
+          x: laneX,
+          z: startZ,
+          speed: 46 + idx * 1.4,
+          palette: { body: npc.body, hex: npc.hex },
+          rank: idx + 1,
+        })
+      );
     });
 
     this.updateRankings();
+    this.updatePathPrediction();
+    this.updateProximity();
     this.spawnAhead(260);
+  }
+
+  updateProximity() {
+    const playerLen = getNpcBoundingBox({ chassis: this.config.chassis }).l;
+    this.proximity = computeProximity(this.player, this.rivals, ROAD_HALF_WIDTH, playerLen, getNpcBoundingBox);
+    // Also evaluate braking-distance zones for ambient NPC vehicles
+    computeProximity(this.player, this.ambientNpcs, ROAD_HALF_WIDTH, playerLen, getNpcBoundingBox);
   }
 
   updateActiveBiome(announce = true) {
@@ -519,41 +686,232 @@ export class GameState {
   triggerItem() {
     if (this.mode !== 'playing') return;
     const p = this.player;
-    if (!p.heldItem) return;
+    if (!p.itemStack || p.itemStack.length === 0) return;
+    const item = p.itemStack.pop();
+    this.useItem(p, item);
+  }
 
-    const item = p.heldItem;
-    p.heldItem = null;
+  /**
+   * Uses an item for ANY vehicle (local player, AI NPC, or remote racer) with identical rules.
+   * Local item uses are queued in outboundEvents so peers can replay them via MultiplayerBridge.
+   */
+  useItem(owner, itemId, opts = {}) {
+    const info = ITEM_TYPES[itemId];
+    if (!owner || !info) return;
+    const local = isLocal(owner);
+    const p = this.player;
 
-    if (item === 'TURBO') {
-      p.boostTimer = Math.max(p.boostTimer, 2.8);
-      p.boostPower = Math.max(p.boostPower, 46);
-      p.turboRamTimer = 2.8;
-      this.sound.playBoost(3);
-      this.showToast('NITRO SURGE!', ITEM_TYPES.TURBO.color);
-      this.burstParticles(p.x, p.y + 0.5, p.z, 18, [0.0, 0.96, 1.0]);
-    } else if (item === 'SHIELD') {
-      p.shieldActive = true;
-      this.sound.playShieldBlock();
-      this.showToast('NEON AEGIS ACTIVE', ITEM_TYPES.SHIELD.color);
-    } else if (item === 'PLASMA') {
-      this.projectiles.push({
-        id: this.entityIdCounter++,
-        x: p.x,
-        z: p.z + 3.2,
-        speed: p.speed + 98,
-        life: 2.6,
-      });
-      this.sound.playPlasmaFire();
-      this.showToast('PLASMA SHELL FIRED!', ITEM_TYPES.PLASMA.color);
-    } else if (item === 'MAGNET') {
-      p.magnetTimer = 6.5;
-      this.sound.playItemPickup();
-      this.showToast('COIN MAGNET ONLINE', ITEM_TYPES.MAGNET.color);
+    if (local && !opts.fromNetwork && this.net.enabled) {
+      this.outboundEvents.push({ type: 'item', ownerId: owner.id, item: itemId, x: owner.x, z: owner.z, speed: owner.speed, t: this.time });
     }
+
+    const others = this.getAllVehicles().filter((v) => v !== owner);
+
+    switch (itemId) {
+      case 'TURBO':
+        owner.boostTimer = Math.max(owner.boostTimer, info.duration);
+        if (local) {
+          p.boostPower = Math.max(p.boostPower, 46);
+          p.turboRamTimer = info.duration;
+          this.sound.playBoost(3);
+          this.showToast('NITRO SURGE!', info.color);
+          this.burstParticles(p.x, p.y + 0.5, p.z, 18, [0.0, 0.96, 1.0]);
+        }
+        break;
+
+      case 'SHIELD':
+        owner.shieldActive = true;
+        if (local) {
+          this.sound.playShieldBlock();
+          this.showToast('NEON AEGIS ACTIVE', info.color);
+        }
+        break;
+
+      case 'PLASMA':
+        this.spawnProjectile(owner, 0, 1.0);
+        if (local) {
+          this.sound.playPlasmaFire();
+          this.showToast('PLASMA SHELL FIRED!', info.color);
+        }
+        break;
+
+      case 'TRIPLE':
+        for (const off of [-0.38, 0, 0.38]) this.spawnProjectile(owner, off, 0.55);
+        if (local) {
+          this.sound.playPlasmaFire();
+          this.showToast('TRI-SHOT VOLLEY!', info.color);
+        }
+        break;
+
+      case 'MAGNET':
+        if (local) {
+          p.magnetTimer = info.duration;
+          this.sound.playItemPickup();
+          this.showToast('COIN MAGNET ONLINE', info.color);
+        }
+        break;
+
+      case 'PHASE':
+        owner.phaseTimer = info.duration;
+        if (local) {
+          this.sound.playShieldBlock();
+          this.showToast('GHOST PHASE ACTIVE', info.color);
+        }
+        break;
+
+      case 'OVERCLOCK':
+        if (local) {
+          p.overclockTimer = info.duration;
+          p.boostTimer = Math.max(p.boostTimer, 1.2);
+          p.boostPower = Math.max(p.boostPower, 18);
+          this.sound.playItemPickup();
+          this.showToast('2X OVERCLOCK ONLINE!', info.color);
+        }
+        break;
+
+      case 'MINE':
+        if (this.mines.length >= MAX_MINES) this.mines.shift();
+        this.mines.push({
+          id: this.entityIdCounter++,
+          ownerId: owner.id,
+          ownerName: owner.name,
+          x: owner.x,
+          z: owner.z - 4.5,
+          armTimer: 0.6,
+          life: 30,
+        });
+        if (local) {
+          this.sound.playItemPickup();
+          this.showToast('PULSE MINE DROPPED', info.color, 0.9);
+        }
+        break;
+
+      case 'SHOCKWAVE': {
+        let hits = 0;
+        for (const v of others) {
+          if (isVehicleDisabled(v)) continue;
+          const dist = Math.hypot((v.x - owner.x) * ROAD_HALF_WIDTH, v.z - owner.z);
+          if (dist <= SHOCKWAVE_RADIUS_M) {
+            const landed = applyVehicleEffect(this, v, { type: 'spinout', duration: 1.8, reason: `${owner.name} SHOCKWAVE!`, sourceId: owner.id });
+            if (landed) hits++;
+          }
+        }
+        this.burstParticles(owner.x, 0.6, owner.z, 36, [0.45, 0.95, 1.0]);
+        this.activeFx.push({ kind: 'shockwave', x: owner.x, z: owner.z, age: 0, maxAge: 0.55, color: [0.45, 0.95, 1.0] });
+        if (local) {
+          this.sound.playZap();
+          if (hits > 0) {
+            this.addScore(300 * hits);
+            this.bumpCombo(0.3 * hits);
+          }
+          this.showToast(hits > 0 ? `SHOCKWAVE x${hits}! +${300 * hits}` : 'SHOCKWAVE (NO TARGETS)', info.color);
+        }
+        break;
+      }
+
+      case 'EMP': {
+        let hits = 0;
+        for (const v of others) {
+          const gap = v.z - owner.z;
+          if (gap > 0 && gap < EMP_RANGE_M) {
+            const landed = applyVehicleEffect(this, v, { type: 'slow', duration: info.duration, factor: 0.65, reason: `${owner.name} EMP SLOWED YOU!`, sourceId: owner.id });
+            if (landed) {
+              hits++;
+              this.burstParticles(v.x, 1.4, v.z, 10, [0.72, 0.48, 1.0]);
+            }
+          }
+        }
+        this.activeFx.push({ kind: 'emp', x: owner.x, z: owner.z, age: 0, maxAge: 0.7, color: [0.72, 0.48, 1.0] });
+        if (local) {
+          this.sound.playZap();
+          if (hits > 0) this.addScore(200 * hits);
+          this.showToast(hits > 0 ? `EMP HIT ${hits} AHEAD! +${200 * hits}` : 'EMP BURST (NO TARGETS)', info.color);
+        }
+        break;
+      }
+
+      case 'WARP':
+        this.activeFx.push({ kind: 'warp', x: owner.x, z: owner.z + WARP_DISTANCE_M, age: 0, maxAge: 0.5, color: [0.0, 1.0, 0.82] });
+        owner.z += WARP_DISTANCE_M;
+        this.burstParticles(owner.x, 0.8, owner.z, 22, [0.0, 1.0, 0.82]);
+        if (local) {
+          p.invulnTimer = Math.max(p.invulnTimer, 1.0);
+          this.sound.playBoost(3);
+          this.showToast(`WARP JUMP +${WARP_DISTANCE_M}m!`, info.color);
+        }
+        break;
+
+      case 'REPAIR':
+        this.activeFx.push({ kind: 'repair', x: owner.x, z: owner.z, age: 0, maxAge: 0.65, color: [0.22, 1.0, 0.53] });
+        if (local) {
+          if (p.hearts < p.maxHearts) {
+            p.hearts += 1;
+            this.showToast('REPAIR KIT: +1 SHIELD CELL', info.color);
+          } else {
+            this.addScore(300);
+            this.showToast('FULLY REPAIRED: +300', info.color);
+          }
+          this.sound.playShieldBlock();
+        } else {
+          owner.spunOut = 0;
+          owner.slowTimer = 0;
+        }
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  spawnProjectile(owner, laneOffset = 0, homing = 1.0) {
+    if (this.projectiles.length >= MAX_PROJECTILES) this.projectiles.shift();
+    const local = isLocal(owner);
+    this.projectiles.push({
+      id: this.entityIdCounter++,
+      ownerId: owner.id,
+      ownerName: owner.name,
+      x: Math.max(-0.92, Math.min(0.92, owner.x + laneOffset)),
+      z: owner.z + 3.2,
+      speed: owner.speed + 98,
+      life: 2.6,
+      homing,
+      color: local ? [1.0, 0.2, 0.9] : (owner.palette ? owner.palette.body : [1.0, 0.55, 0.1]),
+      hex: local ? '#ff2bd6' : (owner.palette ? owner.palette.hex : '#ff8f14'),
+    });
+  }
+
+  getActivePowerUps() {
+    const p = this.player;
+    const list = [];
+    if (p.boostTimer > 0) {
+      list.push({ id: 'TURBO', label: p.turboRamTimer > 0 ? 'NITRO RAM' : 'BOOST', icon: '⚡', color: '#00f5ff', pct: Math.min(1, p.boostTimer / 2.8), time: p.boostTimer });
+    }
+    if (p.shieldActive) {
+      list.push({ id: 'SHIELD', label: 'AEGIS', icon: '🛡️', color: '#39ff88', pct: 1, time: null });
+    }
+    if (p.magnetTimer > 0) {
+      list.push({ id: 'MAGNET', label: 'MAGNET', icon: '🧲', color: '#ffd43b', pct: Math.min(1, p.magnetTimer / ITEM_TYPES.MAGNET.duration), time: p.magnetTimer });
+    }
+    if (p.phaseTimer > 0) {
+      list.push({ id: 'PHASE', label: 'GHOST', icon: '👻', color: '#ad57ff', pct: Math.min(1, p.phaseTimer / ITEM_TYPES.PHASE.duration), time: p.phaseTimer });
+    }
+    if (p.overclockTimer > 0) {
+      list.push({ id: 'OVERCLOCK', label: '2X SCORE', icon: '💎', color: '#ff8f14', pct: Math.min(1, p.overclockTimer / ITEM_TYPES.OVERCLOCK.duration), time: p.overclockTimer });
+    }
+    if (p.isDrafting) {
+      list.push({ id: 'DRAFT', label: 'SLIPSTREAM', icon: '💨', color: '#73f2ff', pct: Math.min(1, p.draftCharge / 1.15), time: null });
+    }
+    if (p.slowTimer > 0) {
+      list.push({ id: 'SLOW', label: 'EMP SLOWED', icon: '📡', color: '#b87aff', pct: Math.min(1, p.slowTimer / ITEM_TYPES.EMP.duration), time: p.slowTimer });
+    }
+    return list;
   }
 
   burstParticles(x, y, z, count, colorRgb) {
     for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_PARTICLES) {
+        this.particles.shift();
+      }
       this.particles.push({
         x,
         y,
@@ -628,6 +986,7 @@ export class GameState {
             id: this.entityIdCounter++,
             x: lx,
             z: z + 14,
+            itemType: rollItemForRank(this.playerRank, this.totalRacers),
             collected: false,
           });
         }
@@ -665,7 +1024,80 @@ export class GameState {
       } else {
         entry.ref.rank = idx + 1;
       }
+      if (!entry.isPlayer) {
+        const lIdx = detectLaneIndex(entry.ref.x);
+        entry.ref.lane = lIdx === null ? null : lIdx + 1;
+      }
     });
+    this.updatePathPrediction();
+  }
+
+  // Predicts the player vehicle's forward trajectory and detects current/target lanes
+  // based on lateral velocity, drift bias, steering angle, and upcoming road curvature.
+  updatePathPrediction() {
+    const p = this.player;
+    const currentLaneIdx = detectLaneIndex(p.x);
+    const points = [];
+    const steps = 16;
+    const horizonMeters = 64;
+    const dtStep = (horizonMeters / Math.max(20, p.speed)) / steps;
+
+    let simX = p.x;
+    let simVx = p.vx;
+    let simZ = p.z;
+    const lineHeat = [0, 0, 0, 0, 0];
+
+    for (let s = 0; s <= steps; s++) {
+      const relZ = (s / steps) * horizonMeters;
+      points.push({ relZ, normX: simX });
+
+      // Heat up any marked road line close to the predicted path
+      for (let i = 0; i < LANE_LINES.length; i++) {
+        const dist = Math.abs(simX - LANE_LINES[i]);
+        if (dist < 0.36) {
+          const proximity = 1 - dist / 0.36;
+          lineHeat[i] = Math.max(lineHeat[i], proximity);
+        }
+      }
+
+      if (s < steps) {
+        const curve = trackCurveAt(simZ);
+        const driftBias = p.driftDir * 0.42;
+        const steerLead = p.steerAngle * 0.72;
+        const desiredVx = steerLead + driftBias - curve * (p.speed / 135) * 0.34;
+        // Blend current velocity smoothly toward projected steering/drift vector
+        simVx += (desiredVx - simVx) * Math.min(1, dtStep * 3.0);
+        simX = Math.max(-2.2, Math.min(2.2, simX + simVx * dtStep));
+        simZ += horizonMeters / steps;
+      }
+    }
+
+    // Highlight current lane's boundary lines only when on the marked paved road
+    if (currentLaneIdx !== null) {
+      lineHeat[currentLaneIdx] = Math.max(lineHeat[currentLaneIdx], 0.75);
+      lineHeat[currentLaneIdx + 1] = Math.max(lineHeat[currentLaneIdx + 1], 0.75);
+    }
+
+    const lookaheadSample = points[Math.min(points.length - 1, 8)]; // ~32m ahead
+    const predictedLaneIdx = detectLaneIndex(lookaheadSample.normX);
+    const activeLineIndices = [];
+    for (let i = 0; i < LANE_LINES.length; i++) {
+      if (lineHeat[i] >= 0.4) activeLineIndices.push(i);
+    }
+
+    const isOffRoad = currentLaneIdx === null;
+    const surfaceMode = isOffRoad ? 'OFF-ROAD' : Math.abs(p.x) > 0.88 ? 'EDGE' : 'MARKED';
+
+    this.pathPrediction = {
+      currentLane: currentLaneIdx === null ? null : currentLaneIdx + 1,
+      predictedLane: predictedLaneIdx === null ? null : predictedLaneIdx + 1,
+      surfaceMode,
+      isOffRoad,
+      activeLineIndices,
+      lineHeat,
+      points,
+      laneShift: !isOffRoad && predictedLaneIdx !== null && currentLaneIdx !== predictedLaneIdx,
+    };
   }
 
   update(dt, input) {
@@ -681,11 +1113,15 @@ export class GameState {
       this.player.z += 30 * clampedDt;
       this.player.x = Math.sin(this.time * 0.65) * 0.35;
       this.player.wheelSpin += 30 * clampedDt * 0.5;
-      for (const r of this.rivals) {
+      this.rivals.forEach((r, idx) => {
         r.z += 30 * clampedDt;
-        r.x += (Math.sin(this.time * 0.8 + r.id) * 0.65 - r.x) * clampedDt;
-      }
+        r.speed = 30;
+        r.x += (Math.sin(this.time * 0.8 + idx) * 0.65 - r.x) * clampedDt;
+      });
+      this.player.speed = 30;
       this.updateAmbientNpcs(clampedDt, 30);
+      this.updatePathPrediction();
+      this.updateProximity();
       this.spawnAhead(this.player.z + 260);
       this.pruneBehind(this.player.z - 45);
       this.sound.updateContinuous(0, false, 0, false);
@@ -706,6 +1142,9 @@ export class GameState {
     if (p.boostTimer > 0) p.boostTimer = Math.max(0, p.boostTimer - clampedDt);
     if (p.turboRamTimer > 0) p.turboRamTimer = Math.max(0, p.turboRamTimer - clampedDt);
     if (p.magnetTimer > 0) p.magnetTimer = Math.max(0, p.magnetTimer - clampedDt);
+    if (p.phaseTimer > 0) p.phaseTimer = Math.max(0, p.phaseTimer - clampedDt);
+    if (p.overclockTimer > 0) p.overclockTimer = Math.max(0, p.overclockTimer - clampedDt);
+    if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - clampedDt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - clampedDt);
     if (p.shakeTimer > 0) p.shakeTimer = Math.max(0, p.shakeTimer - clampedDt);
 
@@ -797,13 +1236,15 @@ export class GameState {
     p.vx += (targetVx - p.vx) * Math.min(1, clampedDt * 10);
     p.x += p.vx * clampedDt;
 
-    if (p.x < -0.94) {
-      p.x = -0.94;
+    // Player is free to drive off-road onto the unpaved neon shoulders (soft outer boundary at ±2.25)
+    if (p.x < -2.25) {
+      p.x = -2.25;
       p.vx = Math.max(0, p.vx * -0.2);
-    } else if (p.x > 0.94) {
-      p.x = 0.94;
+    } else if (p.x > 2.25) {
+      p.x = 2.25;
       p.vx = Math.min(0, p.vx * -0.2);
     }
+    p.isOffRoad = Math.abs(p.x) > 1.04;
 
     // Vertical physics
     if (p.y > 0 || p.vy > 0) {
@@ -832,7 +1273,10 @@ export class GameState {
     const activeBoost = p.boostTimer > 0 ? p.boostPower : 0;
     const driftDrag = p.driftDir !== 0 && p.boostTimer <= 0 ? -3.2 : 0;
     const draftBonus = p.isDrafting ? 7.5 : 0;
-    const targetSpeed = baseCruise + activeBoost + driftDrag + draftBonus;
+    const slowMult = p.slowTimer > 0 ? p.slowFactor : 1;
+    // Slight unpaved off-road drag unless boosting
+    const offRoadMult = p.isOffRoad && p.boostTimer <= 0 ? 0.84 : 1.0;
+    const targetSpeed = (baseCruise + activeBoost + driftDrag + draftBonus) * slowMult * offRoadMult;
     p.speed += (targetSpeed - p.speed) * Math.min(1, clampedDt * (p.boostTimer > 0 ? 7.5 : 3.2));
 
     const dz = p.speed * clampedDt;
@@ -853,11 +1297,15 @@ export class GameState {
     this.updateRamps();
     this.updateItemBoxes();
     this.updateProjectiles(clampedDt);
+    this.updateMines(clampedDt);
     this.updateRivals(clampedDt, baseCruise);
     this.updateAmbientNpcs(clampedDt, p.speed);
     this.updateBarriers();
     this.updateParticles(clampedDt);
+    this.updateActiveFx(clampedDt);
+    this.net.pruneStale();
     this.updateRankings();
+    this.updateProximity();
 
     this.spawnAhead(p.z + 275);
     this.pruneBehind(p.z - 55);
@@ -865,7 +1313,8 @@ export class GameState {
 
   addScore(points) {
     const diffCfg = DIFFICULTY_LEVELS[this.config.difficulty] || DIFFICULTY_LEVELS.pro;
-    this.score += points * this.combo * diffCfg.scoreMult;
+    const ocMult = this.player.overclockTimer > 0 ? 2.0 : 1.0;
+    this.score += points * this.combo * diffCfg.scoreMult * ocMult;
   }
 
   bumpCombo(amount) {
@@ -885,12 +1334,13 @@ export class GameState {
         c.z += (p.z - c.z) * Math.min(1, dt * 6);
       }
 
-      if (Math.abs(dz) < 3.0 && Math.abs(dx) < 0.22 && p.y < 2.2) {
+      if (Math.abs(dz) < 3.6 && Math.abs(dx) < 0.28 && p.y < 3.2) {
         c.collected = true;
-        this.coins += 1;
-        this.addScore(45);
+        const tokenValue = p.overclockTimer > 0 ? 2 : 1;
+        this.coins += tokenValue;
+        this.addScore(50);
         this.sound.playCoin();
-        this.burstParticles(c.x, 0.8, c.z, 6, [1.0, 0.83, 0.23]);
+        this.burstParticles(c.x, 0.8, c.z, 7, [1.0, 0.86, 0.18]);
       }
     }
   }
@@ -932,22 +1382,26 @@ export class GameState {
     const p = this.player;
     for (const box of this.itemBoxes) {
       if (box.collected) continue;
-      if (Math.abs(box.z - p.z) < 3.2 && Math.abs(box.x - p.x) < 0.25 && p.y < 2.5) {
+      if (Math.abs(box.z - p.z) < 3.6 && Math.abs(box.x - p.x) < 0.30 && p.y < 3.4) {
         box.collected = true;
-        const chosen = ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)];
-        p.heldItem = chosen;
-        this.addScore(100);
+        const chosen = box.itemType || rollItemForRank(this.playerRank, this.totalRacers);
         this.sound.playItemPickup();
-        this.burstParticles(box.x, 1.1, box.z, 12, [0.0, 0.96, 1.0]);
-        this.showToast(`ITEM: ${ITEM_TYPES[chosen].name}`, ITEM_TYPES[chosen].color, 1.15);
+        this.burstParticles(box.x, 1.15, box.z, 14, [0.0, 0.88, 1.0]);
+        // Push onto LIFO power-up stack so every collected item stays until activated
+        p.itemStack.push(chosen);
+        this.addScore(100);
+        const depth = p.itemStack.length;
+        this.showToast(`STACKED [${depth}]: ${ITEM_TYPES[chosen].name}`, ITEM_TYPES[chosen].color, 1.15);
       }
     }
   }
 
   updateProjectiles(dt) {
+    const allVehicles = this.getAllVehicles();
     for (const proj of this.projectiles) {
       proj.life -= dt;
       proj.z += proj.speed * dt;
+      const homing = proj.homing ?? 1.0;
 
       let targetX = proj.x;
       let bestDist = 75;
@@ -957,43 +1411,86 @@ export class GameState {
           targetX = b.x;
         }
       }
-      for (const r of this.rivals) {
-        if (r.spunOut <= 0 && r.z > proj.z && r.z - proj.z < bestDist) {
-          bestDist = r.z - proj.z;
-          targetX = r.x;
+      for (const v of allVehicles) {
+        if (v.id === proj.ownerId || isVehicleDisabled(v)) continue;
+        if (v.z > proj.z && v.z - proj.z < bestDist) {
+          bestDist = v.z - proj.z;
+          targetX = v.x;
         }
       }
-      proj.x += (targetX - proj.x) * Math.min(1, dt * 6);
+      proj.x += (targetX - proj.x) * Math.min(1, dt * 6 * homing);
 
       for (const b of this.barriers) {
         if (!b.destroyed && Math.abs(b.z - proj.z) < 4.5 && Math.abs(b.x - proj.x) < 0.35) {
           b.destroyed = true;
           proj.life = 0;
-          this.addScore(350);
-          this.bumpCombo(0.35);
-          this.sound.playZap();
-          this.burstParticles(b.x, 1.0, b.z, 20, [1.0, 0.17, 0.84]);
-          this.showToast('BARRIER VAPORIZED! +350', '#ff2bd6');
+          if (proj.ownerId === this.player.id) {
+            this.addScore(350);
+            this.bumpCombo(0.35);
+            this.sound.playZap();
+            this.showToast('BARRIER VAPORIZED! +350', '#ff2bd6');
+          }
+          this.burstParticles(b.x, 1.0, b.z, 20, proj.color || [1.0, 0.17, 0.84]);
           break;
         }
       }
 
       if (proj.life <= 0) continue;
 
-      for (const r of this.rivals) {
-        if (r.spunOut <= 0 && Math.abs(r.z - proj.z) < 4.5 && Math.abs(r.x - proj.x) < 0.3) {
-          r.spunOut = 2.0;
+      for (const v of allVehicles) {
+        if (v.id === proj.ownerId || isVehicleDisabled(v)) continue;
+        if (Math.abs(v.z - proj.z) < 4.5 && Math.abs(v.x - proj.x) < 0.3) {
+          const landed = applyVehicleEffect(this, v, {
+            type: 'spinout',
+            duration: 2.0,
+            reason: `ZAPPED BY ${proj.ownerName || 'RIVAL'}!`,
+            sourceId: proj.ownerId,
+          });
           proj.life = 0;
-          this.addScore(450);
-          this.bumpCombo(0.45);
-          this.sound.playZap();
-          this.burstParticles(r.x, 0.9, r.z, 22, [1.0, 0.17, 0.84]);
-          this.showToast(`${r.name} KO! +450`, '#ff2bd6');
+          this.burstParticles(v.x, 0.9, v.z, 22, proj.color || [1.0, 0.17, 0.84]);
+          if (proj.ownerId === this.player.id && landed) {
+            this.addScore(450);
+            this.bumpCombo(0.45);
+            this.sound.playZap();
+            this.showToast(`${v.name} KO! +450`, '#ff2bd6');
+          }
           break;
         }
       }
     }
-    this.projectiles = this.projectiles.filter((pr) => pr.life > 0);
+    compactInPlace(this.projectiles, (pr) => pr.life > 0);
+  }
+
+  updateMines(dt) {
+    const allVehicles = this.getAllVehicles();
+    for (const m of this.mines) {
+      m.life -= dt;
+      if (m.armTimer > 0) m.armTimer = Math.max(0, m.armTimer - dt);
+      if (m.life <= 0) continue;
+
+      for (const v of allVehicles) {
+        if (isVehicleDisabled(v)) continue;
+        if (v.id === m.ownerId && m.armTimer > 0) continue;
+        if (Math.abs(v.z - m.z) < 3.2 && Math.abs(v.x - m.x) < 0.28 && (v.y || 0) < 1.5) {
+          const landed = applyVehicleEffect(this, v, {
+            type: 'spinout',
+            duration: 1.9,
+            reason: `HIT ${m.ownerName || 'RIVAL'}'S MINE!`,
+            sourceId: m.ownerId,
+          });
+          m.life = 0;
+          this.burstParticles(m.x, 0.7, m.z, 20, [1.0, 0.2, 0.33]);
+          if (m.ownerId === this.player.id && !isLocal(v) && landed) {
+            this.addScore(350);
+            this.bumpCombo(0.35);
+            this.sound.playZap();
+            this.showToast(`${v.name} HIT YOUR MINE! +350`, '#ff3355');
+          }
+          break;
+        }
+      }
+    }
+    compactInPlace(this.mines, (m) => m.life > 0);
   }
 
   updateRivals(dt, playerBaseCruise) {
@@ -1003,105 +1500,154 @@ export class GameState {
 
     for (const r of this.rivals) {
       if (r.boostTimer > 0) r.boostTimer = Math.max(0, r.boostTimer - dt);
+      if (r.phaseTimer > 0) r.phaseTimer = Math.max(0, r.phaseTimer - dt);
+      if (r.slowTimer > 0) r.slowTimer = Math.max(0, r.slowTimer - dt);
 
-      if (r.spunOut > 0) {
-        r.spunOut -= dt;
+      // 1. Movement Controller: Remote players interpolate snapshots; AI NPCs steer locally.
+      if (r.controller === CONTROLLERS.REMOTE && r.net) {
+        const prevX = r.x;
+        const dtSince = Math.min(0.4, Math.max(0, this.time - r.net.receivedAt));
+        const predZ = r.net.z + r.net.speed * dtSince;
+        r.z += (predZ - r.z) * Math.min(1, dt * 10);
+        r.x += (r.net.x - r.x) * Math.min(1, dt * 10);
+        r.vx = (r.x - prevX) / Math.max(0.001, dt);
+        r.speed = r.net.speed;
+        r.driftAngle += (r.net.driftAngle - r.driftAngle) * Math.min(1, dt * 10);
+        if (r.spunOut > 0) r.spunOut = Math.max(0, r.spunOut - dt);
+      } else if (r.spunOut > 0) {
+        r.spunOut = Math.max(0, r.spunOut - dt);
         r.speed *= 0.94;
         r.z += r.speed * dt;
+        r.vx = 0;
         continue;
-      }
+      } else {
+        const relZ = r.z - p.z;
+        let rubberBand = 1.0;
+        if (relZ < -26) rubberBand = 1.24;
+        else if (relZ > 115) rubberBand = 0.86;
+        else if (relZ > 65) rubberBand = 0.94;
 
-      const relZ = r.z - p.z;
+        const npcBoost = r.boostTimer > 0 ? 22 : 0;
+        const slowMult = r.slowTimer > 0 ? (r.slowFactor || 0.68) : 1.0;
 
-      // Competitive rubber-banding keeps the 7-NPC pack racing tightly around the player
-      let rubberBand = 1.0;
-      if (relZ < -26) {
-        rubberBand = 1.24; // Catch up from behind to challenge the player!
-      } else if (relZ > 115) {
-        rubberBand = 0.86; // Don't vanish infinitely far ahead
-      } else if (relZ > 65) {
-        rubberBand = 0.94;
-      }
-
-      const npcBoost = r.boostTimer > 0 ? 22 : 0;
-      const desiredSpeed = playerBaseCruise * r.skill * diffCfg.npcPace * rubberBand + npcBoost;
-      r.speed += (desiredSpeed - r.speed) * Math.min(1, dt * 2.8);
-      r.z += r.speed * dt;
-
-      // Reset overtake flag if rival pulls ahead again
-      if (relZ > 8) r.nearMissed = false;
-
-      // Smart AI steering: 1) Dodge barriers ahead, 2) Seek boost pads, 3) Competitive lane weave
-      r.laneTimer -= dt;
-      let hazardInLane = false;
-      for (const b of this.barriers) {
-        if (!b.destroyed && b.z > r.z && b.z - r.z < 38 && Math.abs(b.x - r.targetX) < 0.34) {
-          hazardInLane = true;
-          break;
+        // Bad driver behavior: brake-checkers randomly slam brakes when ahead of player!
+        if (r.brakeTimer > 0) {
+          r.brakeTimer = Math.max(0, r.brakeTimer - dt);
+        } else if (r.style === 'brakeChecker' && relZ > 8 && relZ < 42 && Math.random() < dt * 0.42) {
+          r.brakeTimer = 1.45;
         }
-      }
+        const brakeMult = r.brakeTimer > 0 ? 0.56 : 1.0;
+        r.brakingNow = r.brakeTimer > 0;
 
-      if (hazardInLane) {
-        // Pick the clearest lane
-        let bestLane = r.targetX;
-        let maxClear = -1;
-        for (const lx of LANES) {
-          let blocked = false;
+        const desiredSpeed = (playerBaseCruise * r.skill * diffCfg.npcPace * rubberBand + npcBoost) * slowMult * brakeMult;
+        r.speed += (desiredSpeed - r.speed) * Math.min(1, dt * (r.brakingNow ? 6.5 : 2.8));
+        r.z += r.speed * dt;
+
+        // Smart AI steering: bad drivers ('erratic') swerve unpredictably & drift across lanes!
+        r.laneTimer -= dt;
+        let hazardInLane = false;
+        if (r.style !== 'erratic' || Math.random() < 0.55) {
           for (const b of this.barriers) {
-            if (!b.destroyed && b.z > r.z && b.z - r.z < 42 && Math.abs(b.x - lx) < 0.34) {
-              blocked = true;
+            if (!b.destroyed && b.z > r.z && b.z - r.z < 38 && Math.abs(b.x - r.targetX) < 0.34) {
+              hazardInLane = true;
               break;
             }
           }
-          const score = (blocked ? 0 : 10) - Math.abs(lx - r.x);
-          if (score > maxClear) {
-            maxClear = score;
-            bestLane = lx;
+          if (!hazardInLane) {
+            for (const m of this.mines) {
+              if (m.z > r.z && m.z - r.z < 34 && Math.abs(m.x - r.targetX) < 0.32) {
+                hazardInLane = true;
+                break;
+              }
+            }
           }
         }
-        r.targetX = bestLane;
-        r.laneTimer = 1.0;
-      } else if (r.laneTimer <= 0) {
-        r.laneTimer = 1.6 + Math.random() * 2.2;
-        if (r.style === 'blocker' && relZ > 4 && relZ < 28) {
-          // Blocker subtly mirrors player lane to defend position
-          r.targetX = Math.max(-0.8, Math.min(0.8, p.x + (Math.random() - 0.5) * 0.25));
-        } else {
-          r.targetX = LANES[Math.floor(Math.random() * LANES.length)];
+
+        if (hazardInLane) {
+          let bestLane = r.targetX;
+          let maxClear = -1;
+          for (const lx of LANES) {
+            let blocked = false;
+            for (const b of this.barriers) {
+              if (!b.destroyed && b.z > r.z && b.z - r.z < 42 && Math.abs(b.x - lx) < 0.34) {
+                blocked = true;
+                break;
+              }
+            }
+            const score = (blocked ? 0 : 10) - Math.abs(lx - r.x);
+            if (score > maxClear) {
+              maxClear = score;
+              bestLane = lx;
+            }
+          }
+          r.targetX = bestLane;
+          r.laneTimer = 1.0;
+        } else if (r.laneTimer <= 0) {
+          if (r.style === 'erratic') {
+            // Bad drivers swerve unpredictably and can veer off-road onto the shoulders!
+            r.laneTimer = 0.7 + Math.random() * 1.1;
+            r.targetX = (Math.random() - 0.5) * 3.3;
+          } else if (r.style === 'brakeChecker') {
+            // Brake-checkers can also drift onto the shoulder occasionally
+            r.laneTimer = 1.5 + Math.random() * 1.8;
+            r.targetX = Math.random() < 0.28 ? (Math.random() < 0.5 ? -1.45 : 1.45) : LANES[Math.floor(Math.random() * LANES.length)];
+          } else if (r.style === 'blocker' && relZ > 4 && relZ < 28) {
+            r.laneTimer = 1.4 + Math.random() * 1.6;
+            r.targetX = Math.max(-1.0, Math.min(1.0, p.x + (Math.random() - 0.5) * 0.25));
+          } else {
+            r.laneTimer = 1.6 + Math.random() * 2.2;
+            r.targetX = LANES[Math.floor(Math.random() * LANES.length)];
+          }
         }
+
+        // AI NPCs occasionally use items through the exact same useItem() pipeline
+        r.itemCooldown -= dt * (diffCfg.npcItemRate || 1.0);
+        if (r.itemCooldown <= 0 && Math.abs(relZ) < 65) {
+          r.itemCooldown = 10 + Math.random() * 10;
+          const npcItems = relZ > 6 ? ['MINE', 'SHIELD', 'TURBO'] : ['PLASMA', 'TURBO', 'SHIELD', 'EMP'];
+          const pick = npcItems[Math.floor(Math.random() * npcItems.length)];
+          this.useItem(r, pick);
+        }
+
+        const prevX = r.x;
+        r.x += (r.targetX - r.x) * Math.min(1, dt * 3.8);
+        r.vx = (r.x - prevX) / Math.max(0.001, dt);
+        const curveHere = trackCurveAt(r.z);
+        const targetYaw = Math.max(-0.36, Math.min(0.36, r.vx * 0.22 + (Math.abs(curveHere) > 0.55 ? Math.sign(curveHere) * 0.22 : 0)));
+        r.driftAngle += (targetYaw - r.driftAngle) * Math.min(1, dt * 8);
       }
 
-      // NPCs hit boost pads too!
+      // 2. Shared World & Vehicle Interactions (IDENTICAL for AI NPCs and remote players!)
+      const relZ = r.z - p.z;
+      if (relZ > 8) r.nearMissed = false;
+
       for (const pad of this.boostPads) {
         if (Math.abs(pad.z - r.z) < 4.0 && Math.abs(pad.x - r.x) < 0.3) {
           r.boostTimer = Math.max(r.boostTimer, 1.1);
         }
       }
 
-      const prevX = r.x;
-      r.x += (r.targetX - r.x) * Math.min(1, dt * 3.8);
-      const latVel = (r.x - prevX) / Math.max(0.001, dt);
-      const curveHere = trackCurveAt(r.z);
-      const targetYaw = Math.max(-0.36, Math.min(0.36, latVel * 0.22 + (Math.abs(curveHere) > 0.55 ? Math.sign(curveHere) * 0.22 : 0)));
-      r.driftAngle += (targetYaw - r.driftAngle) * Math.min(1, dt * 8);
-
-      // Slipstream Drafting behind NPC!
+      // Slipstream Drafting behind any opponent vehicle
       const dx = Math.abs(r.x - p.x);
       if (relZ > 5.5 && relZ < 26 && dx < 0.26 && p.y < 1.0) {
         draftingNow = true;
       }
 
-      // Collision with player
-      if (Math.abs(relZ) < 3.4 && dx < 0.21 && p.y < 1.5) {
-        if (p.turboRamTimer > 0) {
-          r.spunOut = 2.2;
-          this.addScore(400);
-          this.bumpCombo(0.4);
-          this.sound.playZap();
-          this.burstParticles(r.x, 0.9, r.z, 20, [0.0, 0.96, 1.0]);
-          this.showToast(`NITRO SMASHED ${r.name}! +400`, '#00f5ff');
+      // Vehicle-to-Vehicle Collision (shared rules)
+      if (Math.abs(relZ) < 3.4 && dx < 0.21 && p.y < 1.5 && r.phaseTimer <= 0) {
+        if (p.phaseTimer > 0) {
+          // Ghost cleanly through vehicle
+        } else if (p.turboRamTimer > 0) {
+          const landed = applyVehicleEffect(this, r, { type: 'spinout', duration: 2.2, reason: 'NITRO SMASHED!', sourceId: p.id });
+          if (landed) {
+            this.addScore(400);
+            this.bumpCombo(0.4);
+            this.sound.playZap();
+            this.burstParticles(r.x, 0.9, r.z, 20, [0.0, 0.96, 1.0]);
+            this.showToast(`NITRO SMASHED ${r.name}! +400`, '#00f5ff');
+          }
         } else {
-          r.spunOut = 1.4;
+          applyVehicleEffect(this, r, { type: 'spinout', duration: 1.4, reason: 'COLLISION', sourceId: p.id });
           this.handlePlayerHit(`BUMPED ${r.name}`);
         }
       } else if (!r.nearMissed && relZ < -1.5 && relZ > -8 && dx < 0.5 && p.y < 1.8) {
@@ -1134,7 +1680,8 @@ export class GameState {
   updateAmbientNpcs(dt, refSpeed) {
     const p = this.player;
     for (const npc of this.ambientNpcs) {
-      npc.z += (refSpeed + npc.speedOffset) * dt;
+      npc.speed = refSpeed + npc.speedOffset;
+      npc.z += npc.speed * dt;
       if (npc.kind === 'outrunner') {
         npc.x = npc.side * (1.52 + 0.35 * Math.sin(this.time * 1.4 + npc.phase));
         npc.y = 0.45 + 0.16 * Math.sin(this.time * 5 + npc.phase);
@@ -1162,7 +1709,9 @@ export class GameState {
       const dx = Math.abs(b.x - p.x);
 
       if (Math.abs(dz) < 2.4 && dx < b.width * 0.62 && p.y < 1.8) {
-        if (p.turboRamTimer > 0) {
+        if (p.phaseTimer > 0) {
+          // Ghost cleanly through barrier
+        } else if (p.turboRamTimer > 0) {
           b.destroyed = true;
           this.addScore(300);
           this.bumpCombo(0.3);
@@ -1185,7 +1734,9 @@ export class GameState {
 
   handlePlayerHit(reason) {
     const p = this.player;
-    if (p.invulnTimer > 0) return;
+    if (p.invulnTimer > 0 || p.phaseTimer > 0) return;
+
+    p.lastCollisionTime = this.time;
 
     if (p.shieldActive) {
       p.shieldActive = false;
@@ -1223,6 +1774,13 @@ export class GameState {
     }
   }
 
+  updateActiveFx(dt) {
+    for (const fx of this.activeFx) {
+      fx.age += dt;
+    }
+    compactInPlace(this.activeFx, (fx) => fx.age < fx.maxAge);
+  }
+
   updateParticles(dt) {
     for (const pt of this.particles) {
       pt.life -= dt;
@@ -1232,14 +1790,18 @@ export class GameState {
       pt.z += pt.vz * dt;
       if (pt.y < 0) pt.y = 0;
     }
-    this.particles = this.particles.filter((pt) => pt.life > 0);
+    compactInPlace(this.particles, (pt) => pt.life > 0);
   }
 
   pruneBehind(minZ) {
-    this.coinsList = this.coinsList.filter((e) => !e.collected && e.z > minZ);
-    this.boostPads = this.boostPads.filter((e) => e.z > minZ);
-    this.ramps = this.ramps.filter((e) => e.z > minZ);
-    this.itemBoxes = this.itemBoxes.filter((e) => !e.collected && e.z > minZ);
-    this.barriers = this.barriers.filter((e) => !e.destroyed && e.z > minZ);
+    compactInPlace(this.coinsList, (e) => !e.collected && e.z > minZ);
+    compactInPlace(this.boostPads, (e) => e.z > minZ);
+    compactInPlace(this.ramps, (e) => e.z > minZ);
+    compactInPlace(this.itemBoxes, (e) => !e.collected && e.z > minZ);
+    compactInPlace(this.barriers, (e) => !e.destroyed && e.z > minZ);
+    compactInPlace(this.mines, (m) => m.life > 0 && m.z > minZ);
+    if (this.outboundEvents.length > MAX_OUTBOUND_EVENTS) {
+      this.outboundEvents.splice(0, this.outboundEvents.length - MAX_OUTBOUND_EVENTS);
+    }
   }
 }

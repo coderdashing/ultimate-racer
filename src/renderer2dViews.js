@@ -1,7 +1,7 @@
 // Synchronized Top-Left (Vertically Scrolling) & Top-Right (Horizontally Scrolling) 2D Views
 // Reflects active Neon Biome, custom kart chassis/livery, tactical scanner zoom, and NPC pack ranks.
 
-import { PIP_MODES, trackCurveAt } from './gameState.js';
+import { ITEM_TYPES, PIP_MODES, trackCurveAt } from './gameState.js';
 
 export class CornerScrollingViews {
   constructor(verticalCanvas, horizontalCanvas) {
@@ -56,7 +56,7 @@ export class CornerScrollingViews {
     const totalMeters = aheadMeters + behindMeters;
     const playerScreenY = h * (aheadMeters / totalMeters);
 
-    const roadHalfW = Math.min(w * 0.34, h * 0.44);
+    const roadHalfW = Math.min(w * 0.22, h * 0.36);
     const centerXBase = w * 0.5;
 
     const curveAt = (relZ) => {
@@ -126,21 +126,49 @@ export class CornerScrollingViews {
     }
     ctx.stroke();
 
-    // Scrolling dashed lane dividers
+    // Scrolling dashed lane dividers (lines near current/predicted path shift color!)
     const dashM = 10;
     const dashShift = p.z % dashM;
     const laneLines = [-0.5, 0, 0.5];
-    ctx.lineWidth = 1.2;
+    const pred = state.pathPrediction;
+    const heatArr = pred ? pred.lineHeat : [0, 0, 0, 0, 0];
+    const pathHiHex = pred && pred.isOffRoad ? '#88a8cc' : pred && pred.laneShift ? '#ffd43b' : '#39ff88';
+
     for (let l = 0; l < laneLines.length; l++) {
-      ctx.strokeStyle = l === 1 ? biome.pipCurbR + '88' : biome.pipCurbL + '66';
+      const hot = heatArr[l + 1] >= 0.45;
+      ctx.lineWidth = hot ? 2.1 : 1.2;
+      ctx.strokeStyle = hot ? pathHiHex : (l === 1 ? biome.pipCurbR + '88' : biome.pipCurbL + '66');
       ctx.beginPath();
       for (let rz = -behindMeters - dashShift; rz < aheadMeters; rz += dashM) {
         const [x0, y0] = toScreen(rz, laneLines[l]);
-        const [x1, y1] = toScreen(rz + dashM * 0.48, laneLines[l]);
+        const [x1, y1] = toScreen(rz + (hot && rz > -4 && rz < 64 ? dashM * 0.88 : dashM * 0.48), laneLines[l]);
         ctx.moveTo(x0, y0);
         ctx.lineTo(x1, y1);
       }
       ctx.stroke();
+    }
+
+    // Predicted forward vehicle path curve
+    if (pred && pred.points.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = pathHiHex;
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      pred.points.forEach((pt, idx) => {
+        const [px, py] = toScreen(pt.relZ, pt.normX);
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const last = pred.points[pred.points.length - 1];
+      const [ex, ey] = toScreen(last.relZ, last.normX);
+      ctx.fillStyle = pathHiHex;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Boost Pads
@@ -180,20 +208,21 @@ export class CornerScrollingViews {
       ctx.fill();
     }
 
-    // Item Boxes
+    // Distinct Power-Up Cubes (color-coded by item type!)
     for (const box of state.itemBoxes) {
       if (box.collected) continue;
       const rz = box.z - p.z;
       if (rz < -behindMeters || rz > aheadMeters) continue;
       const [sx, sy] = toScreen(rz, box.x);
+      const info = ITEM_TYPES[box.itemType] || ITEM_TYPES.TURBO;
       ctx.save();
       ctx.translate(sx, sy);
       ctx.rotate(state.time * 3 + box.id);
-      ctx.fillStyle = '#00f5ff';
-      ctx.fillRect(-4, -4, 8, 8);
+      ctx.fillStyle = info.color;
+      ctx.fillRect(-4.2, -4.2, 8.4, 8.4);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1;
-      ctx.strokeRect(-4, -4, 8, 8);
+      ctx.strokeRect(-4.2, -4.2, 8.4, 8.4);
       ctx.restore();
     }
 
@@ -210,15 +239,27 @@ export class CornerScrollingViews {
       ctx.fillRect(sx - bw * 0.45, sy - 1, bw * 0.9, 2);
     }
 
-    // Plasma Projectiles
+    // Plasma Projectiles & Pulse Mines
     for (const proj of state.projectiles) {
       const rz = proj.z - p.z;
       if (rz < -behindMeters || rz > aheadMeters) continue;
       const [sx, sy] = toScreen(rz, proj.x);
-      ctx.fillStyle = '#ff2bd6';
+      ctx.fillStyle = proj.hex || '#ff2bd6';
       ctx.beginPath();
       ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+    for (const m of state.mines) {
+      const rz = m.z - p.z;
+      if (rz < -behindMeters || rz > aheadMeters) continue;
+      const [sx, sy] = toScreen(rz, m.x);
+      ctx.fillStyle = '#ff3355';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     // Off-Road Outrunner NPCs cruising alongside the highway
@@ -235,8 +276,8 @@ export class CornerScrollingViews {
       ctx.closePath();
       ctx.fill();
       if (state.config.showNpcBoundingBoxes) {
-        ctx.strokeStyle = '#00f5ff';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = npc.brakingZone === 'critical' ? '#ff2244' : npc.brakingZone === 'caution' ? '#ffd43b' : '#00f5ff';
+        ctx.lineWidth = npc.brakingZone === 'critical' ? 1.6 : 1;
         ctx.strokeRect(sx - 5.5, sy - 7, 11, 13);
       }
     }
@@ -251,8 +292,8 @@ export class CornerScrollingViews {
       const ang = -Math.PI * 0.5 + (r.spunOut > 0 ? r.spunOut * 10 : r.driftAngle * 0.9);
       this.drawMiniKart(ctx, sx, sy, ang, r.chassis, r.palette.hex, r.boostTimer > 0, false, 0.86);
       if (state.config.showNpcBoundingBoxes) {
-        ctx.strokeStyle = '#39ff88';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = r.brakingZone === 'critical' ? '#ff2244' : r.brakingZone === 'caution' ? '#ffd43b' : '#39ff88';
+        ctx.lineWidth = r.brakingZone === 'critical' ? 1.8 : 1.2;
         ctx.strokeRect(sx - 8, sy - 10, 16, 20);
       }
       ctx.fillStyle = '#ffffff';
@@ -295,7 +336,7 @@ export class CornerScrollingViews {
     const totalMeters = aheadMeters + behindMeters;
     const playerScreenX = w * (behindMeters / totalMeters);
 
-    const roadHalfH = h * 0.34;
+    const roadHalfH = h * 0.22;
     const centerYBase = h * 0.5;
 
     const curveAt = (relZ) => {
@@ -365,21 +406,49 @@ export class CornerScrollingViews {
     }
     ctx.stroke();
 
-    // Scrolling dashed lane dividers
+    // Scrolling dashed lane dividers (lines near current/predicted path shift color!)
     const dashM = 10;
     const dashShift = p.z % dashM;
     const laneLines = [-0.5, 0, 0.5];
-    ctx.lineWidth = 1.2;
+    const pred = state.pathPrediction;
+    const heatArr = pred ? pred.lineHeat : [0, 0, 0, 0, 0];
+    const pathHiHex = pred && pred.isOffRoad ? '#88a8cc' : pred && pred.laneShift ? '#ffd43b' : '#39ff88';
+
     for (let l = 0; l < laneLines.length; l++) {
-      ctx.strokeStyle = l === 1 ? biome.pipCurbR + '88' : biome.pipCurbL + '66';
+      const hot = heatArr[l + 1] >= 0.45;
+      ctx.lineWidth = hot ? 2.1 : 1.2;
+      ctx.strokeStyle = hot ? pathHiHex : (l === 1 ? biome.pipCurbR + '88' : biome.pipCurbL + '66');
       ctx.beginPath();
       for (let rz = -behindMeters - dashShift; rz < aheadMeters; rz += dashM) {
         const [x0, y0] = toScreen(rz, laneLines[l]);
-        const [x1, y1] = toScreen(rz + dashM * 0.48, laneLines[l]);
+        const [x1, y1] = toScreen(rz + (hot && rz > -4 && rz < 64 ? dashM * 0.88 : dashM * 0.48), laneLines[l]);
         ctx.moveTo(x0, y0);
         ctx.lineTo(x1, y1);
       }
       ctx.stroke();
+    }
+
+    // Predicted forward vehicle path curve
+    if (pred && pred.points.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = pathHiHex;
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      pred.points.forEach((pt, idx) => {
+        const [px, py] = toScreen(pt.relZ, pt.normX);
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const last = pred.points[pred.points.length - 1];
+      const [ex, ey] = toScreen(last.relZ, last.normX);
+      ctx.fillStyle = pathHiHex;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Boost Pads
@@ -419,20 +488,21 @@ export class CornerScrollingViews {
       ctx.fill();
     }
 
-    // Item Boxes
+    // Distinct Power-Up Cubes (color-coded by item type!)
     for (const box of state.itemBoxes) {
       if (box.collected) continue;
       const rz = box.z - p.z;
       if (rz < -behindMeters || rz > aheadMeters) continue;
       const [sx, sy] = toScreen(rz, box.x);
+      const info = ITEM_TYPES[box.itemType] || ITEM_TYPES.TURBO;
       ctx.save();
       ctx.translate(sx, sy);
       ctx.rotate(state.time * 3 + box.id);
-      ctx.fillStyle = '#00f5ff';
-      ctx.fillRect(-4, -4, 8, 8);
+      ctx.fillStyle = info.color;
+      ctx.fillRect(-4.2, -4.2, 8.4, 8.4);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1;
-      ctx.strokeRect(-4, -4, 8, 8);
+      ctx.strokeRect(-4.2, -4.2, 8.4, 8.4);
       ctx.restore();
     }
 
@@ -449,15 +519,27 @@ export class CornerScrollingViews {
       ctx.fillRect(sx - 1, sy - bh * 0.45, 2, bh * 0.9);
     }
 
-    // Plasma Projectiles
+    // Plasma Projectiles & Pulse Mines
     for (const proj of state.projectiles) {
       const rz = proj.z - p.z;
       if (rz < -behindMeters || rz > aheadMeters) continue;
       const [sx, sy] = toScreen(rz, proj.x);
-      ctx.fillStyle = '#ff2bd6';
+      ctx.fillStyle = proj.hex || '#ff2bd6';
       ctx.beginPath();
       ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+    for (const m of state.mines) {
+      const rz = m.z - p.z;
+      if (rz < -behindMeters || rz > aheadMeters) continue;
+      const [sx, sy] = toScreen(rz, m.x);
+      ctx.fillStyle = '#ff3355';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     // Off-Road Outrunner NPCs cruising alongside the highway
@@ -474,8 +556,8 @@ export class CornerScrollingViews {
       ctx.closePath();
       ctx.fill();
       if (state.config.showNpcBoundingBoxes) {
-        ctx.strokeStyle = '#00f5ff';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = npc.brakingZone === 'critical' ? '#ff2244' : npc.brakingZone === 'caution' ? '#ffd43b' : '#00f5ff';
+        ctx.lineWidth = npc.brakingZone === 'critical' ? 1.6 : 1;
         ctx.strokeRect(sx - 6, sy - 5.5, 13, 11);
       }
     }
@@ -490,8 +572,8 @@ export class CornerScrollingViews {
       const ang = r.spunOut > 0 ? r.spunOut * 10 : r.driftAngle * 0.9;
       this.drawMiniKart(ctx, sx, sy, ang, r.chassis, r.palette.hex, r.boostTimer > 0, false, 0.86);
       if (state.config.showNpcBoundingBoxes) {
-        ctx.strokeStyle = '#39ff88';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = r.brakingZone === 'critical' ? '#ff2244' : r.brakingZone === 'caution' ? '#ffd43b' : '#39ff88';
+        ctx.lineWidth = r.brakingZone === 'critical' ? 1.8 : 1.2;
         ctx.strokeRect(sx - 10, sy - 8, 20, 16);
       }
       ctx.fillStyle = '#ffffff';
@@ -522,35 +604,65 @@ export class CornerScrollingViews {
 
     const isDrifter = chassisId === 'drifter';
     const isApex = chassisId === 'apex';
-    const halfW = isDrifter ? 6.0 : isApex ? 4.4 : 5.0;
-    const noseX = isApex ? 11.2 : 9.0;
+    const isTruck = chassisId === 'cyberTruck';
+    const isSemi = chassisId === 'semiRig';
+    const isBus = chassisId === 'cyberBus';
+    const isBike = chassisId === 'motoBike';
+    const isTrike = chassisId === 'trikeMech';
+    const isHover = chassisId === 'hoverPod';
+    const isBuggy = chassisId === 'microBuggy';
+    const halfW = isSemi || isBus ? 7.0 : isTruck ? 6.6 : isTrike ? 6.4 : isDrifter ? 6.0 : isBike ? 2.4 : isBuggy ? 4.2 : isApex ? 4.4 : 5.0;
+    const noseX = isSemi ? 14.8 : isBus ? 13.5 : isTruck ? 11.8 : isApex ? 11.2 : isBike ? 7.8 : isBuggy ? 7.2 : 9.0;
+    const tailX = isSemi ? -13.5 : isBus ? -12.0 : isTruck ? -9.2 : isBike ? -7.2 : isBuggy ? -5.8 : -7;
 
     if (isBoosting) {
       ctx.fillStyle = '#ff2bd6';
       ctx.beginPath();
-      ctx.moveTo(-7, -3);
-      ctx.lineTo(-17 - Math.random() * 5, 0);
-      ctx.lineTo(-7, 3);
+      ctx.moveTo(tailX, -3);
+      ctx.lineTo(tailX - 10 - Math.random() * 5, 0);
+      ctx.lineTo(tailX, 3);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Wheels
-    ctx.fillStyle = '#090915';
-    ctx.fillRect(2, -halfW - 1.8, 4, 2.2);
-    ctx.fillRect(2, halfW - 0.4, 4, 2.2);
-    ctx.fillRect(-6, -halfW - 2.0, 4.5, 2.4);
-    ctx.fillRect(-6, halfW - 0.4, 4.5, 2.4);
+    // Wheels / hover nacelles
+    if (isHover) {
+      ctx.fillStyle = color;
+      ctx.fillRect(-5, -halfW - 2.2, 12, 2.5);
+      ctx.fillRect(-5, halfW - 0.3, 12, 2.5);
+    } else if (!isBike) {
+      ctx.fillStyle = '#090915';
+      if (isTrike) {
+        ctx.fillRect(noseX - 4, -1.6, 4.5, 3.2);
+      } else {
+        ctx.fillRect(2, -halfW - 1.8, 4, 2.2);
+        ctx.fillRect(2, halfW - 0.4, 4, 2.2);
+      }
+      ctx.fillRect(tailX + 1, -halfW - 2.0, 4.5, 2.4);
+      ctx.fillRect(tailX + 1, halfW - 0.4, 4.5, 2.4);
+    }
 
     // Chassis silhouette
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(noseX, 0);
-    ctx.lineTo(4, -halfW);
-    ctx.lineTo(-7, -halfW);
-    ctx.lineTo(-7, halfW);
-    ctx.lineTo(4, halfW);
-    ctx.closePath();
+    if (isSemi) {
+      ctx.rect(tailX, -halfW, 17, halfW * 2);
+      ctx.rect(tailX + 18.5, -halfW * 0.85, noseX - (tailX + 18.5), halfW * 1.7);
+    } else if (isBus || isTruck) {
+      ctx.rect(tailX, -halfW, noseX - tailX, halfW * 2);
+    } else if (isTrike) {
+      ctx.moveTo(noseX, 0);
+      ctx.lineTo(tailX, -halfW);
+      ctx.lineTo(tailX, halfW);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(noseX, 0);
+      ctx.lineTo(4, -halfW);
+      ctx.lineTo(tailX, -halfW);
+      ctx.lineTo(tailX, halfW);
+      ctx.lineTo(4, halfW);
+      ctx.closePath();
+    }
     ctx.fill();
 
     // Driver helmet

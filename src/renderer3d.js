@@ -2,7 +2,7 @@
 // Features dynamic neon biomes, roadside skyline monoliths & floating beacons,
 // 3 distinct 3D go-kart chassis models, custom liveries/trails, and slipstream visuals.
 
-import { ROAD_HALF_WIDTH, trackCurveAt, trackElevationAt } from './gameState.js';
+import { ROAD_HALF_WIDTH, getNpcBoundingBox, trackCurveAt, trackElevationAt } from './gameState.js';
 
 function mat4Perspective(fovRad, aspect, near, far) {
   const f = 1.0 / Math.tan(fovRad / 2);
@@ -97,6 +97,30 @@ function createCubeGeometry() {
     for (const i of idx) {
       data.push(...f.v[i], ...f.n);
     }
+  }
+  return new Float32Array(data);
+}
+
+function createDiscGeometry(segments = 20) {
+  const data = [];
+  const r = 0.5;
+  const hz = 0.12;
+  const pushTri = (a, b, c, n) => {
+    data.push(...a, ...n, ...b, ...n, ...c, ...n);
+  };
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i / segments) * Math.PI * 2;
+    const a1 = ((i + 1) / segments) * Math.PI * 2;
+    const x0 = Math.cos(a0) * r, y0 = Math.sin(a0) * r;
+    const x1 = Math.cos(a1) * r, y1 = Math.sin(a1) * r;
+    // Front cap (+Z)
+    pushTri([0, 0, hz], [x0, y0, hz], [x1, y1, hz], [0, 0, 1]);
+    // Back cap (-Z)
+    pushTri([0, 0, -hz], [x1, y1, -hz], [x0, y0, -hz], [0, 0, -1]);
+    // Rim edge
+    const nx = Math.cos((a0 + a1) * 0.5), ny = Math.sin((a0 + a1) * 0.5);
+    pushTri([x0, y0, hz], [x0, y0, -hz], [x1, y1, -hz], [nx, ny, 0]);
+    pushTri([x0, y0, hz], [x1, y1, -hz], [x1, y1, hz], [nx, ny, 0]);
   }
   return new Float32Array(data);
 }
@@ -357,6 +381,10 @@ export class Renderer3D {
     this.wireCubeCount = wireCubeData.length / 6;
     this.wireCubeVao = this.createMeshVao(wireCubeData);
 
+    const discData = createDiscGeometry(20);
+    this.discCount = discData.length / 6;
+    this.discVao = this.createMeshVao(discData);
+
     const rampData = createRampGeometry();
     this.rampCount = rampData.length / 6;
     this.rampVao = this.createMeshVao(rampData);
@@ -404,6 +432,11 @@ export class Renderer3D {
     this.splineY = new Float32Array(this.segCount + 1);
     this.splineZ = new Float32Array(this.segCount + 1);
     this.trackVerts = new Float32Array(this.segCount * 6 * 6 * 12);
+
+    // Pre-allocate GPU buffer once to avoid per-frame WebGL buffer reallocation leaks
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.trackBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.trackVerts.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
     this.smoothFov = 62;
     this.smoothCamX = 0;
@@ -539,34 +572,31 @@ export class Renderer3D {
 
     gl.bindVertexArray(this.cubeVao);
 
-    // Neon Coins
+    // Yellow Disc Tokens (real 3D spinning cylindrical coins/discs)
+    gl.bindVertexArray(this.discVao);
     for (const c of state.coinsList) {
       if (c.collected) continue;
       const rz = c.z - p.z;
       if (rz < -4 || rz > 210) continue;
-      const pos = this.sampleTrackPos(Math.max(0, rz), c.x, 0.85 + Math.sin(state.time * 5 + c.id) * 0.16);
+      const pos = this.sampleTrackPos(Math.max(0, rz), c.x, 0.88 + Math.sin(state.time * 5 + c.id) * 0.14);
       const spin = state.time * 3.8 + c.id;
-      this.drawCube(
-        mat4Transform(pos[0], pos[1], pos[2], 0, spin, Math.PI * 0.25, 0.72, 0.72, 0.18),
-        [1.0, 0.84, 0.2],
-        [0.85, 0.62, 0.08]
+      this.drawCurrentMesh(
+        this.discCount,
+        mat4Transform(pos[0], pos[1], pos[2], 0, spin, 0, 1.05, 1.05, 1.05),
+        [1.0, 0.85, 0.14],
+        [0.92, 0.66, 0.05]
       );
     }
 
-    // Floating Item Boxes
+    // Distinct 3D Power-Up Cubes (each of the 12 power-ups has its own color + 3D inner emblem!)
+    gl.bindVertexArray(this.cubeVao);
     for (const box of state.itemBoxes) {
       if (box.collected) continue;
       const rz = box.z - p.z;
       if (rz < -4 || rz > 215) continue;
       const bob = 1.25 + Math.sin(state.time * 4.5 + box.id) * 0.22;
       const pos = this.sampleTrackPos(Math.max(0, rz), box.x, bob);
-      const hueShift = 0.5 + 0.5 * Math.sin(state.time * 4 + box.id);
-      const em = [hueShift * 0.95, 0.45 + (1 - hueShift) * 0.5, 1.0];
-      this.drawCube(
-        mat4Transform(pos[0], pos[1], pos[2], state.time * 1.8, state.time * 2.4, 0, 1.15, 1.15, 1.15),
-        [0.2, 0.85, 1.0],
-        em
-      );
+      this.renderPowerUpPickup(pos, box.itemType || 'TURBO', state.time + box.id * 0.37);
     }
 
     // Laser Barriers
@@ -582,15 +612,34 @@ export class Renderer3D {
       this.drawCube(mat4Transform(pos[0], pos[1] + 0.65, pos[2], 0, 0, 0, w, 0.18, 0.18), [1.0, 0.3, 0.15], [1.0, 0.32, 0.12]);
     }
 
-    // Plasma Shells
+    // Plasma & Tri-Shot Projectiles (owner-colored)
     for (const proj of state.projectiles) {
       const rz = proj.z - p.z;
       if (rz < -4 || rz > 220) continue;
       const pos = this.sampleTrackPos(Math.max(0, rz), proj.x, 0.9);
+      const pCol = proj.color || [1.0, 0.2, 0.9];
       this.drawCube(
         mat4Transform(pos[0], pos[1], pos[2], state.time * 8, state.time * 10, 0, 1.0, 1.0, 1.4),
-        [1.0, 0.2, 0.9],
-        [1.0, 0.35, 0.95]
+        pCol,
+        pCol
+      );
+    }
+
+    // Dropped Pulse Mines (pulsing crimson warning beacons on the road)
+    for (const m of state.mines) {
+      const rz = m.z - p.z;
+      if (rz < -6 || rz > 220) continue;
+      const pos = this.sampleTrackPos(Math.max(0, rz), m.x, 0.35);
+      const pulse = 0.65 + 0.35 * Math.sin(state.time * 14 + m.id);
+      this.drawCube(
+        mat4Transform(pos[0], pos[1], pos[2], 0, state.time * 3, 0, 1.25, 0.45, 1.25),
+        [0.2, 0.04, 0.08],
+        [1.0 * pulse, 0.14 * pulse, 0.25 * pulse]
+      );
+      this.drawCube(
+        mat4Transform(pos[0], pos[1] + 0.32, pos[2], 0, -state.time * 4, 0, 0.55, 0.35, 0.55),
+        [1.0, 0.85, 0.2],
+        [1.0, 0.3 * pulse, 0.2]
       );
     }
 
@@ -608,12 +657,35 @@ export class Renderer3D {
         r.boostTimer > 0 ? [0.0, 1.0, 0.85] : r.palette.body,
         r.boostTimer > 0,
         state.time,
-        'none'
+        r.edition || 'none',
+        Boolean(r.brakingNow)
       );
     }
 
     // Ambient NPCs Everywhere (Off-Road Outrunners, Hover Drones, Overhead Sky-Cruisers)
     this.renderAmbientNpcs(state);
+
+    // 3D Predicted Path Chevrons projecting forward (fades/softens when off-road/unpaved)
+    if (state.pathPrediction && state.pathPrediction.points.length > 1) {
+      const pred = state.pathPrediction;
+      const pCol = pred.isOffRoad
+        ? [0.55, 0.72, 0.9]
+        : pred.laneShift
+        ? [1.0, 0.84, 0.18]
+        : [0.22, 1.0, 0.65];
+      for (let i = 1; i < pred.points.length; i++) {
+        const pt = pred.points[i];
+        if (pt.relZ < 3.5) continue;
+        const pos = this.sampleTrackPos(pt.relZ, pt.normX, 0.1);
+        const fade = (1 - i / pred.points.length) * (pred.isOffRoad ? 0.55 : 1.0);
+        const sz = 0.28 + fade * 0.24;
+        this.drawCube(
+          mat4Transform(pos[0], pos[1], pos[2], 0, Math.PI * 0.25, 0, sz, 0.08, sz * 1.45),
+          pCol,
+          [pCol[0] * (0.45 + 0.55 * fade), pCol[1] * (0.45 + 0.55 * fade), pCol[2] * (0.45 + 0.55 * fade)]
+        );
+      }
+    }
 
     // Optional NPC Vehicle 3D Wireframe Bounding Boxes (toggle with B or bottom-left button)
     if (state.config.showNpcBoundingBoxes) {
@@ -627,17 +699,28 @@ export class Renderer3D {
       const kartPitch = p.airborne ? Math.max(-0.35, Math.min(0.4, p.vy * 0.035)) : 0;
       const paintRgb = state.getPlayerColor().rgb;
       const trailRgb = state.getTrailColor(state.time, p.boostTimer > 0, p.driftTier);
+      const isGhost = p.phaseTimer > 0;
+      if (isGhost) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.uniform1f(this.meshLoc.uAlpha, 0.45);
+      }
 
       this.renderKart(
         playerWorldX, p.y, 0,
         -p.driftAngle, kartPitch,
         state.config.chassis,
-        paintRgb,
-        trailRgb,
+        isGhost ? [0.68, 0.34, 1.0] : paintRgb,
+        isGhost ? [0.78, 0.45, 1.0] : trailRgb,
         p.boostTimer > 0,
         state.time,
         state.config.edition || 'none'
       );
+
+      if (isGhost) {
+        gl.uniform1f(this.meshLoc.uAlpha, 1.0);
+        gl.disable(gl.BLEND);
+      }
 
       // Slipstream draft streaks around player kart
       if (p.isDrafting) {
@@ -664,7 +747,33 @@ export class Renderer3D {
         gl.uniform1f(this.meshLoc.uAlpha, 1.0);
         gl.disable(gl.BLEND);
       }
+
+      // Orbiting Gold Magnet Ring when Coin Magnet is active
+      if (p.magnetTimer > 0) {
+        for (let k = 0; k < 4; k++) {
+          const a = state.time * 5.5 + k * (Math.PI * 0.5);
+          this.drawCube(
+            mat4Transform(playerWorldX + Math.cos(a) * 1.85, p.y + 0.9, Math.sin(a) * 1.85, 0, a, 0, 0.35, 0.14, 0.7),
+            [1.0, 0.84, 0.18],
+            [1.0, 0.84, 0.22]
+          );
+        }
+      }
+
+      // Twin Rotating Orange Crystals when 2X Overclock is active
+      if (p.overclockTimer > 0) {
+        for (const s of [-1, 1]) {
+          this.drawCube(
+            mat4Transform(playerWorldX + s * 1.55, p.y + 1.35 + Math.sin(state.time * 6 + s) * 0.18, 0.2, state.time * 4, state.time * 5, Math.PI * 0.25, 0.38, 0.55, 0.38),
+            [1.0, 0.56, 0.08],
+            [1.0, 0.62, 0.12]
+          );
+        }
+      }
     }
+
+    // Active Power-Up World FX (Shockwave ring, EMP sweep, Warp ring, Repair cross)
+    this.renderActiveFx(state);
 
     // 3D Spark & Explosion Particles
     for (const pt of state.particles) {
@@ -726,8 +835,28 @@ export class Renderer3D {
         roadCol
       );
 
-      const leftEdge = alt ? biome.curbL : [biome.curbL[0] * 0.55, biome.curbL[1] * 0.55, biome.curbL[2] * 0.55];
-      const rightEdge = alt ? biome.curbR : [biome.curbR[0] * 0.55, biome.curbR[1] * 0.55, biome.curbR[2] * 0.55];
+      const leftBase = alt ? biome.curbL : [biome.curbL[0] * 0.55, biome.curbL[1] * 0.55, biome.curbL[2] * 0.55];
+      const rightBase = alt ? biome.curbR : [biome.curbR[0] * 0.55, biome.curbR[1] * 0.55, biome.curbR[2] * 0.55];
+
+      // Change color of road lines near the current/predicted path within lookahead (~64m)
+      const relZ = i * this.segStep;
+      const heatArr = state.pathPrediction ? state.pathPrediction.lineHeat : [0, 0, 0, 0, 0];
+      const distFade = relZ < 66 ? 1 - relZ / 66 : 0;
+      const hiColor = state.pathPrediction && state.pathPrediction.laneShift
+        ? [1.0, 0.88, 0.2]   // Golden amber when predicting a lane shift
+        : [0.32, 1.0, 0.72]; // Electric lime-cyan when holding lane
+      const blendCol = (base, heat) => {
+        const t = Math.min(1, heat * distFade * 1.15);
+        if (t <= 0.01) return base;
+        return [
+          base[0] + (hiColor[0] - base[0]) * t,
+          base[1] + (hiColor[1] - base[1]) * t,
+          base[2] + (hiColor[2] - base[2]) * t,
+        ];
+      };
+
+      const leftEdge = blendCol(leftBase, heatArr[0]);
+      const rightEdge = blendCol(rightBase, heatArr[4]);
       const curbW = 0.45;
       pushQuad(
         [x0 - ROAD_HALF_WIDTH - curbW, y0 + 0.08, z0], [x0 - ROAD_HALF_WIDTH, y0 + 0.08, z0],
@@ -740,17 +869,20 @@ export class Renderer3D {
         rightEdge
       );
 
-      if (alt) {
-        const laneXs = [-ROAD_HALF_WIDTH * 0.5, 0, ROAD_HALF_WIDTH * 0.5];
-        for (let l = 0; l < laneXs.length; l++) {
-          const lx = laneXs[l];
-          const lCol = l === 1 ? biome.laneMid : biome.laneSide;
-          pushQuad(
-            [x0 + lx - 0.09, y0 + 0.02, z0], [x0 + lx + 0.09, y0 + 0.02, z0],
-            [x1 + lx + 0.09, y1 + 0.02, z1], [x1 + lx - 0.09, y1 + 0.02, z1],
-            lCol
-          );
-        }
+      // Lane dividers (solid near highlighted path so active lane reads unmistakably!)
+      const laneXs = [-ROAD_HALF_WIDTH * 0.5, 0, ROAD_HALF_WIDTH * 0.5];
+      for (let l = 0; l < laneXs.length; l++) {
+        const heat = heatArr[l + 1] * distFade;
+        if (!alt && heat < 0.35) continue;
+        const lx = laneXs[l];
+        const baseLCol = l === 1 ? biome.laneMid : biome.laneSide;
+        const lCol = blendCol(baseLCol, heatArr[l + 1]);
+        const halfThick = 0.09 + heat * 0.07;
+        pushQuad(
+          [x0 + lx - halfThick, y0 + 0.025, z0], [x0 + lx + halfThick, y0 + 0.025, z0],
+          [x1 + lx + halfThick, y1 + 0.025, z1], [x1 + lx - halfThick, y1 + 0.025, z1],
+          lCol
+        );
       }
     }
 
@@ -759,7 +891,7 @@ export class Renderer3D {
     gl.uniform3fv(this.trackLoc.uFogColor, biome.fog);
     gl.bindVertexArray(this.trackVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.trackBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, verts.subarray(0, ptr), gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts.subarray(0, ptr));
     gl.drawArrays(gl.TRIANGLES, 0, ptr / 6);
   }
 
@@ -901,16 +1033,6 @@ export class Renderer3D {
             }
           }
 
-          if (idx % 3 === 0) {
-            const bx = pos[0] + side * (ROAD_HALF_WIDTH + 3.2);
-            const by = pos[1] + 3.2 + Math.sin(state.time * 3 + idx) * 0.5;
-            this.drawCube(
-              mat4Transform(bx, by, pos[2], state.time * 1.4, state.time * 2.1, Math.PI * 0.25, 0.9, 0.9, 0.9),
-              stripeCol,
-              stripeCol
-            );
-          }
-
           // 4. Ultra Detail: Distant outer horizon megastructure silhouettes
           if (isUltra && idx % 2 === 1) {
             const farDist = ROAD_HALF_WIDTH + 28 + seed * 18;
@@ -958,7 +1080,7 @@ export class Renderer3D {
     }
   }
 
-  renderKart(x, y, z, yaw, pitch, chassisId, accentColor, trailColor, isBoosting, time, edition = 'none') {
+  renderKart(x, y, z, yaw, pitch, chassisId, accentColor, trailColor, isBoosting, time, edition = 'none', isBraking = false) {
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
     const localToWorld = (lx, ly, lz, sx, sy, sz, rx = 0, ry = 0) => {
@@ -966,6 +1088,126 @@ export class Renderer3D {
       const wz = z - lx * sinY + lz * cosY;
       return mat4Transform(wx, y + ly, wz, pitch + rx, yaw + ry, 0, sx, sy, sz);
     };
+
+    // Varied NPC Vehicle Archetypes (non-sedan classes: semi-rig, bus, superbike, trike, truck, hover-pod, buggy)
+    if (chassisId === 'semiRig') {
+      const brakeCol = isBraking ? [1.0, 0.08, 0.16] : [0.85, 0.1, 0.2];
+      // Tall tractor cab up front + long glowing cargo trailer behind
+      this.drawCube(localToWorld(0, 1.38, -2.05, 2.3, 1.85, 1.95), [0.1, 0.11, 0.2], [accentColor[0] * 0.38, accentColor[1] * 0.38, accentColor[2] * 0.38]);
+      this.drawCube(localToWorld(0, 1.72, -3.05, 1.95, 0.55, 0.12), [0.75, 0.96, 1.0], accentColor);
+      // Long freight trailer with twin neon side stripes
+      this.drawCube(localToWorld(0, 1.65, 1.15, 2.55, 2.25, 4.35), [0.07, 0.08, 0.15], [accentColor[0] * 0.22, accentColor[1] * 0.22, accentColor[2] * 0.22]);
+      this.drawCube(localToWorld(-1.3, 1.65, 1.15, 0.08, 0.28, 4.2), accentColor, accentColor);
+      this.drawCube(localToWorld(1.3, 1.65, 1.15, 0.08, 0.28, 4.2), accentColor, accentColor);
+      this.drawCube(localToWorld(0, 2.8, 1.15, 2.4, 0.12, 4.1), accentColor, accentColor);
+      // Rear brake bar
+      this.drawCube(localToWorld(0, 0.95, 3.36, 2.4, isBraking ? 0.42 : 0.22, 0.1), brakeCol, isBraking ? [1.0, 0.15, 0.22] : brakeCol);
+      // 6 Heavy rig wheels
+      for (const [wx, wz] of [[-1.32, -2.2], [1.32, -2.2], [-1.35, 0.3], [1.35, 0.3], [-1.35, 2.4], [1.35, 2.4]]) {
+        this.drawCube(localToWorld(wx, 0.5, wz, 0.46, 0.92, 0.94), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+        this.drawCube(localToWorld(wx * 1.04, 0.5, wz, 0.12, 0.46, 0.46), accentColor, accentColor);
+      }
+      return;
+    }
+
+    if (chassisId === 'cyberBus') {
+      const brakeCol = isBraking ? [1.0, 0.08, 0.16] : [0.85, 0.1, 0.2];
+      // Sleek elongated neon transit bus
+      this.drawCube(localToWorld(0, 1.42, 0, 2.42, 2.05, 5.45), [0.08, 0.1, 0.2], [accentColor[0] * 0.3, accentColor[1] * 0.3, accentColor[2] * 0.3]);
+      // Panoramic illuminated passenger window band
+      this.drawCube(localToWorld(0, 1.72, -0.1, 2.48, 0.62, 4.65), [0.65, 0.95, 1.0], [accentColor[0] * 0.85, accentColor[1] * 0.85, accentColor[2] * 0.85]);
+      // Roof transit pod
+      this.drawCube(localToWorld(0, 2.55, 0.2, 1.6, 0.24, 3.4), accentColor, accentColor);
+      // Brake light strip
+      this.drawCube(localToWorld(0, 0.92, 2.76, 2.25, isBraking ? 0.38 : 0.18, 0.1), brakeCol, isBraking ? [1.0, 0.15, 0.22] : brakeCol);
+      for (const [wx, wz] of [[-1.28, -1.85], [1.28, -1.85], [-1.28, 1.05], [1.28, 1.05], [-1.28, 2.05], [1.28, 2.05]]) {
+        this.drawCube(localToWorld(wx, 0.44, wz, 0.4, 0.82, 0.84), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+        this.drawCube(localToWorld(wx * 1.04, 0.44, wz, 0.1, 0.4, 0.4), accentColor, accentColor);
+      }
+      return;
+    }
+
+    if (chassisId === 'motoBike') {
+      // Razor-slim neon lightcycle / superbike
+      this.drawCube(localToWorld(0, 0.56, 0, 0.52, 0.55, 2.15), [0.1, 0.1, 0.2], [accentColor[0] * 0.55, accentColor[1] * 0.55, accentColor[2] * 0.55]);
+      this.drawCube(localToWorld(0, 0.82, -0.45, 0.62, 0.34, 0.85), accentColor, accentColor);
+      // Leaning rider + helmet
+      this.drawCube(localToWorld(0, 1.05, 0.12, 0.45, 0.48, 0.58), [0.14, 0.14, 0.24], [0.1, 0.1, 0.2]);
+      this.drawCube(localToWorld(0, 1.38, -0.04, 0.42, 0.4, 0.44), [0.95, 0.98, 1.0], accentColor);
+      // Tall glowing front & rear lightcycle wheels
+      this.drawCube(localToWorld(0, 0.42, -0.96, 0.32, 0.78, 0.78), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+      this.drawCube(localToWorld(0, 0.42, -0.96, 0.38, 0.52, 0.52), accentColor, accentColor);
+      this.drawCube(localToWorld(0, 0.44, 0.96, 0.36, 0.82, 0.82), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+      this.drawCube(localToWorld(0, 0.44, 0.96, 0.42, 0.55, 0.55), accentColor, accentColor);
+      // Light-ribbon trail
+      const fl = isBoosting ? 1.9 : 0.85;
+      this.drawCube(localToWorld(0, 0.46, 1.35 + fl * 0.4, 0.16, 0.24, fl), trailColor, trailColor);
+      return;
+    }
+
+    if (chassisId === 'trikeMech') {
+      // Wide 3-wheel heavy dragster trike (1 big front wheel + wide twin rear turbines)
+      this.drawCube(localToWorld(0, 0.52, 0.2, 1.3, 0.48, 2.55), [0.1, 0.11, 0.22], [accentColor[0] * 0.35, accentColor[1] * 0.35, accentColor[2] * 0.35]);
+      // Single centered front wheel + fork
+      this.drawCube(localToWorld(0, 0.44, -1.32, 0.46, 0.82, 0.84), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+      this.drawCube(localToWorld(0, 0.44, -1.32, 0.52, 0.46, 0.46), accentColor, accentColor);
+      // Wide twin rear turbine pods & oversized rear drag slicks
+      this.drawCube(localToWorld(-0.98, 0.62, 0.85, 0.56, 0.56, 1.45), accentColor, [accentColor[0] * 0.65, accentColor[1] * 0.65, accentColor[2] * 0.65]);
+      this.drawCube(localToWorld(0.98, 0.62, 0.85, 0.56, 0.56, 1.45), accentColor, [accentColor[0] * 0.65, accentColor[1] * 0.65, accentColor[2] * 0.65]);
+      this.drawCube(localToWorld(-1.28, 0.5, 0.95, 0.52, 0.94, 0.96), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+      this.drawCube(localToWorld(1.28, 0.5, 0.95, 0.52, 0.94, 0.96), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+      // High drag wing
+      this.drawCube(localToWorld(0, 1.38, 1.25, 2.45, 0.14, 0.48), accentColor, accentColor);
+      return;
+    }
+
+    if (chassisId === 'cyberTruck') {
+      const brakeCol = isBraking ? [1.0, 0.08, 0.16] : [0.85, 0.1, 0.2];
+      // Heavy armored neon cyber-truck body & tall angular cab
+      this.drawCube(localToWorld(0, 0.72, 0, 2.15, 0.78, 3.85), [0.1, 0.11, 0.18], [accentColor[0] * 0.26, accentColor[1] * 0.26, accentColor[2] * 0.26]);
+      this.drawCube(localToWorld(0, 1.48, -0.45, 1.92, 0.78, 1.65), [0.08, 0.09, 0.16], [accentColor[0] * 0.4, accentColor[1] * 0.4, accentColor[2] * 0.4]);
+      // Glowing roof lightbar & cargo bed rails
+      this.drawCube(localToWorld(0, 1.92, -0.9, 1.65, 0.12, 0.2), accentColor, accentColor);
+      this.drawCube(localToWorld(-0.98, 1.22, 0.95, 0.14, 0.26, 1.85), accentColor, accentColor);
+      this.drawCube(localToWorld(0.98, 1.22, 0.95, 0.14, 0.26, 1.85), accentColor, accentColor);
+      // Wide brake light bar (flares bright red when brake-checking!)
+      this.drawCube(localToWorld(0, 0.85, 1.96, 2.05, isBraking ? 0.34 : 0.18, 0.1), brakeCol, isBraking ? [1.0, 0.15, 0.22] : brakeCol);
+      // 4 Oversized truck wheels
+      for (const [wx, wy, wz] of [[-1.18, 0.48, -1.2], [1.18, 0.48, -1.2], [-1.22, 0.52, 1.2], [1.22, 0.52, 1.2]]) {
+        this.drawCube(localToWorld(wx, wy, wz, 0.48, 0.84, 0.88), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+        this.drawCube(localToWorld(wx * 1.04, wy, wz, 0.12, 0.42, 0.44), accentColor, accentColor);
+      }
+      return;
+    }
+
+    if (chassisId === 'hoverPod') {
+      const hoverY = 0.26 + Math.sin(time * 7 + x) * 0.1;
+      // Sleek floating twin-nacelle hover-racer (no wheels!)
+      this.drawCube(localToWorld(0, 0.55 + hoverY, 0.1, 1.05, 0.46, 3.05), [0.1, 0.12, 0.24], [accentColor[0] * 0.38, accentColor[1] * 0.38, accentColor[2] * 0.38]);
+      this.drawCube(localToWorld(-0.92, 0.48 + hoverY, -0.35, 0.44, 0.38, 2.25), accentColor, [accentColor[0] * 0.72, accentColor[1] * 0.72, accentColor[2] * 0.72]);
+      this.drawCube(localToWorld(0.92, 0.48 + hoverY, -0.35, 0.44, 0.38, 2.25), accentColor, [accentColor[0] * 0.72, accentColor[1] * 0.72, accentColor[2] * 0.72]);
+      this.drawCube(localToWorld(0, 0.45 + hoverY, -0.35, 1.85, 0.1, 0.35), accentColor, accentColor);
+      // Glowing cockpit canopy & twin thruster plumes
+      this.drawCube(localToWorld(0, 0.92 + hoverY, 0.25, 0.65, 0.36, 0.95), [0.9, 0.96, 1.0], accentColor);
+      const fl = isBoosting ? 1.8 : 0.75;
+      this.drawCube(localToWorld(-0.92, 0.46 + hoverY, 0.95 + fl * 0.4, 0.28, 0.24, fl), trailColor, trailColor);
+      this.drawCube(localToWorld(0.92, 0.46 + hoverY, 0.95 + fl * 0.4, 0.28, 0.24, fl), trailColor, trailColor);
+      return;
+    }
+
+    if (chassisId === 'microBuggy') {
+      // Compact agile dune-buggy with glowing roll-cage bars
+      this.drawCube(localToWorld(0, 0.48, 0, 1.28, 0.44, 1.95), [0.12, 0.12, 0.22], [accentColor[0] * 0.36, accentColor[1] * 0.36, accentColor[2] * 0.36]);
+      this.drawCube(localToWorld(-0.56, 1.02, 0.08, 0.1, 0.75, 0.1), accentColor, accentColor);
+      this.drawCube(localToWorld(0.56, 1.02, 0.08, 0.1, 0.75, 0.1), accentColor, accentColor);
+      this.drawCube(localToWorld(0, 1.38, 0.08, 1.22, 0.1, 0.72), accentColor, accentColor);
+      this.drawCube(localToWorld(0, 0.92, 0.05, 0.5, 0.45, 0.5), [0.95, 0.96, 1.0], accentColor);
+      for (const [wx, wy, wz, sz] of [[-0.78, 0.34, -0.68, 0.55], [0.78, 0.34, -0.68, 0.55], [-0.88, 0.44, 0.68, 0.76], [0.88, 0.44, 0.68, 0.76]]) {
+        this.drawCube(localToWorld(wx, wy, wz, 0.38, sz, sz), [0.05, 0.05, 0.08], [0.02, 0.02, 0.03]);
+        this.drawCube(localToWorld(wx * 1.05, wy, wz, 0.1, sz * 0.5, sz * 0.5), accentColor, accentColor);
+      }
+      return;
+    }
 
     const isDrifter = chassisId === 'drifter';
     const isApex = chassisId === 'apex';
@@ -1082,39 +1324,174 @@ export class Renderer3D {
     this.drawCube(localToWorld(0.36, 0.46, bodyL * 0.52 + flameLen * 0.4, 0.22, 0.22, flameLen), effectiveTrail, effectiveTrail);
   }
 
+  renderPowerUpPickup(pos, type, t) {
+    const gl = this.gl;
+    const [x, y, z] = pos;
+    const styles = {
+      TURBO:     { box: [0.0, 0.78, 1.0],  wire: [0.5, 0.98, 1.0], core: [0.85, 1.0, 1.0] },
+      SHIELD:    { box: [0.12, 0.85, 0.52], wire: [0.35, 1.0, 0.65], core: [0.4, 1.0, 0.7] },
+      PLASMA:    { box: [0.95, 0.16, 0.82], wire: [1.0, 0.55, 0.95], core: [1.0, 0.4, 0.95] },
+      MAGNET:    { box: [0.95, 0.74, 0.12], wire: [1.0, 0.92, 0.45], core: [1.0, 0.88, 0.22] },
+      PHASE:     { box: [0.58, 0.24, 0.98], wire: [0.82, 0.62, 1.0], core: [0.88, 0.72, 1.0] },
+      OVERCLOCK: { box: [1.0, 0.48, 0.06], wire: [1.0, 0.82, 0.35], core: [1.0, 0.78, 0.2] },
+      TRIPLE:    { box: [1.0, 0.22, 0.58], wire: [1.0, 0.65, 0.85], core: [1.0, 0.35, 0.72] },
+      MINE:      { box: [0.95, 0.14, 0.24], wire: [1.0, 0.45, 0.5], core: [1.0, 0.25, 0.3] },
+      SHOCKWAVE: { box: [0.28, 0.88, 1.0], wire: [0.78, 0.98, 1.0], core: [0.55, 0.96, 1.0] },
+      EMP:       { box: [0.65, 0.35, 1.0], wire: [0.86, 0.7, 1.0], core: [0.78, 0.52, 1.0] },
+      WARP:      { box: [0.0, 0.95, 0.78], wire: [0.55, 1.0, 0.92], core: [0.25, 1.0, 0.88] },
+      REPAIR:    { box: [0.16, 0.92, 0.46], wire: [0.85, 1.0, 0.9], core: [0.92, 1.0, 0.95] },
+    };
+    const st = styles[type] || styles.TURBO;
+    const boxMat = mat4Transform(x, y, z, t * 1.1, t * 1.9, 0, 1.2, 1.2, 1.2);
+
+    // Translucent tinted outer cube
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1f(this.meshLoc.uAlpha, type === 'PHASE' ? 0.36 : 0.62);
+    this.drawCube(boxMat, st.box, [st.box[0] * 0.75, st.box[1] * 0.75, st.box[2] * 0.75]);
+    gl.uniform1f(this.meshLoc.uAlpha, 1.0);
+    gl.disable(gl.BLEND);
+
+    // Distinct 3D inner emblem per power-up type!
+    if (type === 'REPAIR') {
+      // Glowing 3D medical/repair '+' cross
+      this.drawCube(mat4Transform(x, y, z, 0, t * 2.5, 0, 0.82, 0.22, 0.22), st.core, st.core);
+      this.drawCube(mat4Transform(x, y, z, 0, t * 2.5, 0, 0.22, 0.82, 0.22), st.core, st.core);
+    } else if (type === 'TRIPLE') {
+      // 3 orbiting plasma orbs
+      for (let k = 0; k < 3; k++) {
+        const a = t * 4 + k * (Math.PI * 2 / 3);
+        this.drawCube(mat4Transform(x + Math.cos(a) * 0.34, y + Math.sin(a) * 0.2, z + Math.sin(a) * 0.34, t * 4, a, 0, 0.28, 0.28, 0.28), st.core, st.core);
+      }
+    } else if (type === 'MAGNET') {
+      // U-shaped horseshoe magnet bars
+      this.drawCube(mat4Transform(x - 0.26, y + 0.08, z, 0, t * 2.5, 0, 0.16, 0.65, 0.18), st.core, st.core);
+      this.drawCube(mat4Transform(x + 0.26, y + 0.08, z, 0, t * 2.5, 0, 0.16, 0.65, 0.18), st.core, st.core);
+      this.drawCube(mat4Transform(x, y - 0.24, z, 0, t * 2.5, 0, 0.68, 0.16, 0.18), st.core, st.core);
+    } else if (type === 'MINE') {
+      // Spiked X-mine core
+      this.drawCube(mat4Transform(x, y, z, 0, t * 3, Math.PI * 0.25, 0.95, 0.18, 0.18), st.core, st.core);
+      this.drawCube(mat4Transform(x, y, z, 0, t * 3, -Math.PI * 0.25, 0.95, 0.18, 0.18), st.core, st.core);
+    } else if (type === 'EMP') {
+      // Tall vertical antenna spire + ring bar
+      this.drawCube(mat4Transform(x, y, z, 0, t * 3, 0, 0.18, 1.05, 0.18), st.core, st.core);
+      this.drawCube(mat4Transform(x, y + 0.18, z, 0, -t * 4, 0, 0.78, 0.14, 0.78), st.wire, st.wire);
+    } else if (type === 'WARP') {
+      // Tilted portal frame ring
+      this.drawCube(mat4Transform(x, y, z, 0.5, t * 4, 0.5, 0.92, 0.14, 0.92), st.core, st.core);
+    } else if (type === 'SHOCKWAVE') {
+      // Pulsing flat horizontal shock-ring
+      const sc = 0.7 + 0.28 * Math.sin(t * 9);
+      this.drawCube(mat4Transform(x, y, z, 0, t * 2, 0, sc * 1.1, 0.18, sc * 1.1), st.core, st.core);
+    } else if (type === 'OVERCLOCK') {
+      // Tall rotating diamond crystal
+      this.drawCube(mat4Transform(x, y, z, Math.PI * 0.25, t * 3.5, Math.PI * 0.25, 0.42, 0.85, 0.42), st.core, st.core);
+    } else if (type === 'SHIELD') {
+      // Vertical shield crest slab
+      this.drawCube(mat4Transform(x, y, z, 0, t * 2.8, 0, 0.65, 0.82, 0.18), st.core, st.core);
+    } else if (type === 'PHASE') {
+      // Counter-rotating inner ghost frame
+      gl.bindVertexArray(this.wireCubeVao);
+      this.drawWireBox(mat4Transform(x, y, z, -t * 2.5, -t * 3.2, 0, 0.65, 0.65, 0.65), st.core);
+      gl.bindVertexArray(this.cubeVao);
+    } else if (type === 'TURBO') {
+      // Forward twin lightning bars
+      this.drawCube(mat4Transform(x - 0.16, y + 0.12, z, 0, t * 3, 0.45, 0.2, 0.65, 0.2), st.core, st.core);
+      this.drawCube(mat4Transform(x + 0.16, y - 0.12, z, 0, t * 3, 0.45, 0.2, 0.65, 0.2), st.core, st.core);
+    } else {
+      // PLASMA spinning orb core
+      this.drawCube(mat4Transform(x, y, z, -t * 3, -t * 4, 0, 0.52, 0.52, 0.52), st.core, st.core);
+    }
+
+    // Crisp wireframe edge outline on every pickup cube
+    gl.bindVertexArray(this.wireCubeVao);
+    this.drawWireBox(boxMat, st.wire);
+    gl.bindVertexArray(this.cubeVao);
+  }
+
+  renderActiveFx(state) {
+    if (!state.activeFx || state.activeFx.length === 0) return;
+    const gl = this.gl;
+    const p = state.player;
+    gl.bindVertexArray(this.cubeVao);
+
+    for (const fx of state.activeFx) {
+      const prog = fx.age / fx.maxAge;
+      const alpha = Math.max(0.05, 1 - prog);
+      const rz = fx.z - p.z;
+      if (rz < -20 || rz > 220) continue;
+      const pos = this.sampleTrackPos(Math.max(0, rz), fx.x, 0.6);
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.uniform1f(this.meshLoc.uAlpha, alpha * 0.75);
+
+      if (fx.kind === 'shockwave') {
+        const rad = 2.0 + prog * 18.0;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + prog * 2;
+          this.drawCube(
+            mat4Transform(pos[0] + Math.cos(a) * rad, pos[1], pos[2] + Math.sin(a) * rad, 0, a, 0, 0.6, 0.45, rad * 0.8),
+            fx.color,
+            fx.color
+          );
+        }
+      } else if (fx.kind === 'emp') {
+        const sweepZ = pos[2] - prog * 110;
+        this.drawCube(mat4Transform(pos[0], pos[1] + 1.2, sweepZ, 0, 0, 0, ROAD_HALF_WIDTH * 2.1, 2.4, 1.2), fx.color, fx.color);
+      } else if (fx.kind === 'warp') {
+        const sc = 4.5 * (1 - prog * 0.6);
+        this.drawCube(mat4Transform(pos[0], pos[1] + 1.0, pos[2], 0, prog * 6, 0, sc, sc, 0.6), fx.color, fx.color);
+      } else if (fx.kind === 'repair') {
+        const sc = 1.4 + prog * 2.0;
+        this.drawCube(mat4Transform(pos[0], pos[1] + 1.8 + prog * 1.5, pos[2], 0, prog * 4, 0, sc, 0.35, 0.35), fx.color, fx.color);
+        this.drawCube(mat4Transform(pos[0], pos[1] + 1.8 + prog * 1.5, pos[2], 0, prog * 4, 0, 0.35, sc, 0.35), fx.color, fx.color);
+      }
+
+      gl.uniform1f(this.meshLoc.uAlpha, 1.0);
+      gl.disable(gl.BLEND);
+    }
+  }
+
   renderNpcBoundingBoxes(state) {
     const gl = this.gl;
     const p = state.player;
     gl.bindVertexArray(this.wireCubeVao);
 
-    // Competitive NPC Rival Karts (bright lime wireframe boxes)
+    const resolveBoxColor = (entity, defaultCol) => {
+      if (entity.brakingZone === 'critical') {
+        const flash = 0.72 + 0.28 * Math.sin(state.time * 22);
+        return [1.0, 0.1 * flash, 0.22 * flash]; // Alert Red inside braking distance!
+      }
+      if (entity.brakingZone === 'caution') {
+        return [1.0, 0.84, 0.14]; // Amber Yellow in caution braking margin!
+      }
+      return defaultCol;
+    };
+
+    // Competitive NPC Rival Karts (set preset boxes for default chassis, calculated for AI-generated!)
     for (const r of state.rivals) {
       const rz = r.z - p.z;
       if (rz < -8 || rz > 220) continue;
       const pos = this.sampleTrackPos(Math.max(0, rz), r.x, 0);
       const yaw = r.spunOut > 0 ? r.spunOut * 11 : -r.driftAngle;
-      const boxW = r.chassis === 'drifter' ? 2.45 : r.chassis === 'apex' ? 2.05 : 2.2;
-      const boxL = r.chassis === 'apex' ? 3.9 : 3.2;
-      const boxH = 1.75;
+      const box = getNpcBoundingBox(r);
       this.drawWireBox(
-        mat4Transform(pos[0], pos[1] + boxH * 0.5, pos[2], 0, yaw, 0, boxW, boxH, boxL),
-        [0.22, 1.0, 0.53]
+        mat4Transform(pos[0], pos[1] + box.yOffset, pos[2], 0, yaw, 0, box.w, box.h, box.l),
+        resolveBoxColor(r, box.color)
       );
     }
 
-    // Ambient NPC Vehicles (cyan/gold/magenta wireframe boxes)
+    // Ambient NPC Vehicles (set preset boxes for defaults, calculated for AI-generated!)
     for (const npc of state.ambientNpcs) {
       const rz = npc.z - p.z;
       if (rz < -8 || rz > 225) continue;
       const pos = this.sampleTrackPos(Math.max(0, rz), npc.x, npc.y);
-
-      if (npc.kind === 'outrunner') {
-        this.drawWireBox(mat4Transform(pos[0], pos[1] + 0.2, pos[2] + 0.1, 0, 0, 0, 1.15, 1.15, 2.9), [0.0, 0.96, 1.0]);
-      } else if (npc.kind === 'drone') {
-        this.drawWireBox(mat4Transform(pos[0], pos[1] + 0.05, pos[2], 0, 0, 0, 2.4, 0.95, 1.35), [1.0, 0.85, 0.22]);
-      } else if (npc.kind === 'skyCruiser') {
-        this.drawWireBox(mat4Transform(pos[0], pos[1], pos[2] + 0.5, 0, 0, 0, 2.8, 1.1, 6.2), [1.0, 0.28, 0.86]);
-      }
+      const box = getNpcBoundingBox(npc);
+      this.drawWireBox(
+        mat4Transform(pos[0], pos[1] + box.yOffset, pos[2], 0, 0, 0, box.w, box.h, box.l),
+        resolveBoxColor(npc, box.color)
+      );
     }
   }
 

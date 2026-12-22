@@ -141,4 +141,11 @@ export class SoundEngine {
     this.playTone(170, 42, 0.34, 'sawtooth', 0.15);
     this.playTone(110, 35, 0.3, 'square', 0.1);
   }
+
+  playWarning(urgent = false) {
+    const f1 = urgent ? 960 : 760;
+    const f2 = urgent ? 1280 : 980;
+    this.playTone(f1, f2, 0.11, 'square', urgent ? 0.12 : 0.08);
+    setTimeout(() => this.playTone(f2, f1, 0.11, 'square', urgent ? 0.11 : 0.07), 115);
+  }
 }
