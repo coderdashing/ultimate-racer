@@ -29,7 +29,8 @@ This project implements a browser-based, zero-dependency 3D neon infinite go-kar
 | **Steer Left / Right** | `A` / `D` or `←` / `→` |
 | **Drift (Hold while steering, release for Mini-Turbo)** | `Shift` or `Space` |
 | **Use Held Item** | `E`, `F`, `Enter`, or `↑` / `W` |
-| **Switch Environment Live** | `B` (or click HUD `ZONE`) |
+| **Toggle NPC Bounding Boxes** | `B` (or bottom-left `BBOX` button) |
+| **Switch Environment Live** | `V` (or click HUD `ZONE`) |
 | **Open Garage / Customize** | `G` |
 | **Pause / Resume** | `P` or `Escape` |
 | **Toggle Audio** | `M` |

@@ -101,6 +101,31 @@ function createCubeGeometry() {
   return new Float32Array(data);
 }
 
+function createWireCubeGeometry() {
+  const edges = [
+    // Bottom ring
+    [[-0.5,-0.5,-0.5],[0.5,-0.5,-0.5]],
+    [[0.5,-0.5,-0.5],[0.5,-0.5,0.5]],
+    [[0.5,-0.5,0.5],[-0.5,-0.5,0.5]],
+    [[-0.5,-0.5,0.5],[-0.5,-0.5,-0.5]],
+    // Top ring
+    [[-0.5,0.5,-0.5],[0.5,0.5,-0.5]],
+    [[0.5,0.5,-0.5],[0.5,0.5,0.5]],
+    [[0.5,0.5,0.5],[-0.5,0.5,0.5]],
+    [[-0.5,0.5,0.5],[-0.5,0.5,-0.5]],
+    // Vertical pillars
+    [[-0.5,-0.5,-0.5],[-0.5,0.5,-0.5]],
+    [[0.5,-0.5,-0.5],[0.5,0.5,-0.5]],
+    [[0.5,-0.5,0.5],[0.5,0.5,0.5]],
+    [[-0.5,-0.5,0.5],[-0.5,0.5,0.5]],
+  ];
+  const data = [];
+  for (const [a, b] of edges) {
+    data.push(...a, 0, 1, 0, ...b, 0, 1, 0);
+  }
+  return new Float32Array(data);
+}
+
 function createRampGeometry() {
   const verts = [];
   const pushTri = (a, b, c) => {
@@ -327,6 +352,10 @@ export class Renderer3D {
     const cubeData = createCubeGeometry();
     this.cubeCount = cubeData.length / 6;
     this.cubeVao = this.createMeshVao(cubeData);
+
+    const wireCubeData = createWireCubeGeometry();
+    this.wireCubeCount = wireCubeData.length / 6;
+    this.wireCubeVao = this.createMeshVao(wireCubeData);
 
     const rampData = createRampGeometry();
     this.rampCount = rampData.length / 6;
@@ -585,6 +614,12 @@ export class Renderer3D {
 
     // Ambient NPCs Everywhere (Off-Road Outrunners, Hover Drones, Overhead Sky-Cruisers)
     this.renderAmbientNpcs(state);
+
+    // Optional NPC Vehicle 3D Wireframe Bounding Boxes (toggle with B or bottom-left button)
+    if (state.config.showNpcBoundingBoxes) {
+      this.renderNpcBoundingBoxes(state);
+      gl.bindVertexArray(this.cubeVao);
+    }
 
     // Player Go-Kart (custom chassis, livery, trail FX)
     const invulnBlink = p.invulnTimer > 0 && Math.floor(state.time * 18) % 2 === 0;
@@ -1045,6 +1080,50 @@ export class Renderer3D {
     const flameLen = isBoosting ? 1.7 + Math.sin(time * 40) * 0.35 : 0.46 + Math.sin(time * 28) * 0.12;
     this.drawCube(localToWorld(-0.36, 0.46, bodyL * 0.52 + flameLen * 0.4, 0.22, 0.22, flameLen), effectiveTrail, effectiveTrail);
     this.drawCube(localToWorld(0.36, 0.46, bodyL * 0.52 + flameLen * 0.4, 0.22, 0.22, flameLen), effectiveTrail, effectiveTrail);
+  }
+
+  renderNpcBoundingBoxes(state) {
+    const gl = this.gl;
+    const p = state.player;
+    gl.bindVertexArray(this.wireCubeVao);
+
+    // Competitive NPC Rival Karts (bright lime wireframe boxes)
+    for (const r of state.rivals) {
+      const rz = r.z - p.z;
+      if (rz < -8 || rz > 220) continue;
+      const pos = this.sampleTrackPos(Math.max(0, rz), r.x, 0);
+      const yaw = r.spunOut > 0 ? r.spunOut * 11 : -r.driftAngle;
+      const boxW = r.chassis === 'drifter' ? 2.45 : r.chassis === 'apex' ? 2.05 : 2.2;
+      const boxL = r.chassis === 'apex' ? 3.9 : 3.2;
+      const boxH = 1.75;
+      this.drawWireBox(
+        mat4Transform(pos[0], pos[1] + boxH * 0.5, pos[2], 0, yaw, 0, boxW, boxH, boxL),
+        [0.22, 1.0, 0.53]
+      );
+    }
+
+    // Ambient NPC Vehicles (cyan/gold/magenta wireframe boxes)
+    for (const npc of state.ambientNpcs) {
+      const rz = npc.z - p.z;
+      if (rz < -8 || rz > 225) continue;
+      const pos = this.sampleTrackPos(Math.max(0, rz), npc.x, npc.y);
+
+      if (npc.kind === 'outrunner') {
+        this.drawWireBox(mat4Transform(pos[0], pos[1] + 0.2, pos[2] + 0.1, 0, 0, 0, 1.15, 1.15, 2.9), [0.0, 0.96, 1.0]);
+      } else if (npc.kind === 'drone') {
+        this.drawWireBox(mat4Transform(pos[0], pos[1] + 0.05, pos[2], 0, 0, 0, 2.4, 0.95, 1.35), [1.0, 0.85, 0.22]);
+      } else if (npc.kind === 'skyCruiser') {
+        this.drawWireBox(mat4Transform(pos[0], pos[1], pos[2] + 0.5, 0, 0, 0, 2.8, 1.1, 6.2), [1.0, 0.28, 0.86]);
+      }
+    }
+  }
+
+  drawWireBox(modelMat, color) {
+    const gl = this.gl;
+    gl.uniformMatrix4fv(this.meshLoc.uModel, false, modelMat);
+    gl.uniform3fv(this.meshLoc.uColor, [0, 0, 0]);
+    gl.uniform3fv(this.meshLoc.uEmissive, color);
+    gl.drawArrays(gl.LINES, 0, this.wireCubeCount);
   }
 
   drawCube(modelMat, color, emissive) {

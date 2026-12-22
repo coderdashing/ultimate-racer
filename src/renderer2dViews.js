@@ -234,6 +234,11 @@ export class CornerScrollingViews {
       ctx.lineTo(sx + 3, sy + 4);
       ctx.closePath();
       ctx.fill();
+      if (state.config.showNpcBoundingBoxes) {
+        ctx.strokeStyle = '#00f5ff';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx - 5.5, sy - 7, 11, 13);
+      }
     }
 
     // Competitive NPC Karts + Rank Badges
@@ -245,8 +250,13 @@ export class CornerScrollingViews {
       const [sx, sy] = toScreen(rz, r.x);
       const ang = -Math.PI * 0.5 + (r.spunOut > 0 ? r.spunOut * 10 : r.driftAngle * 0.9);
       this.drawMiniKart(ctx, sx, sy, ang, r.chassis, r.palette.hex, r.boostTimer > 0, false, 0.86);
+      if (state.config.showNpcBoundingBoxes) {
+        ctx.strokeStyle = '#39ff88';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(sx - 8, sy - 10, 16, 20);
+      }
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(`#${r.rank}`, sx, sy - 10);
+      ctx.fillText(`#${r.rank}`, sx, sy - 12);
     }
 
     // Player Kart
@@ -463,6 +473,11 @@ export class CornerScrollingViews {
       ctx.lineTo(sx - 4, sy + 3);
       ctx.closePath();
       ctx.fill();
+      if (state.config.showNpcBoundingBoxes) {
+        ctx.strokeStyle = '#00f5ff';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx - 6, sy - 5.5, 13, 11);
+      }
     }
 
     // Competitive NPC Karts + Rank Badges
@@ -474,8 +489,13 @@ export class CornerScrollingViews {
       const [sx, sy] = toScreen(rz, r.x);
       const ang = r.spunOut > 0 ? r.spunOut * 10 : r.driftAngle * 0.9;
       this.drawMiniKart(ctx, sx, sy, ang, r.chassis, r.palette.hex, r.boostTimer > 0, false, 0.86);
+      if (state.config.showNpcBoundingBoxes) {
+        ctx.strokeStyle = '#39ff88';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(sx - 10, sy - 8, 20, 16);
+      }
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(`#${r.rank}`, sx, sy - 9);
+      ctx.fillText(`#${r.rank}`, sx, sy - 11);
     }
 
     // Player Kart

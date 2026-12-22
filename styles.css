@@ -359,6 +359,30 @@ body {
   pointer-events: none;
 }
 
+.bottom-left-panel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.bbox-toggle-btn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 11px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 245, 255, 0.45);
+  color: var(--text-dim);
+}
+
+.bbox-toggle-btn.active {
+  color: #05020f;
+  background: var(--neon-lime);
+  border-color: var(--neon-lime);
+  box-shadow: 0 0 16px rgba(57, 255, 136, 0.55);
+}
+
 .drift-meter-wrap {
   display: flex;
   align-items: center;

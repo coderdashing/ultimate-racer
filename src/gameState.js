@@ -253,6 +253,7 @@ const DEFAULT_CONFIG = {
   landscapeDetail: 'ultra',
   difficulty: 'pro',
   pipView: 'standard',
+  showNpcBoundingBoxes: false,
 };
 
 function loadConfig() {
@@ -318,6 +319,12 @@ export class GameState {
     this.saveConfig({ biomeMode: nextId });
     const b = BIOMES[nextId];
     this.showToast(`ENVIRONMENT: ${b.name}`, b.pipCurbL, 1.5);
+  }
+
+  toggleNpcBoundingBoxes() {
+    const next = !this.config.showNpcBoundingBoxes;
+    this.saveConfig({ showNpcBoundingBoxes: next });
+    this.showToast(next ? 'NPC BOUNDING BOXES: ON' : 'NPC BOUNDING BOXES: OFF', next ? '#39ff88' : '#00f5ff', 1.15);
   }
 
   getPlayerColor() {

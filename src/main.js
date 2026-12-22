@@ -40,6 +40,7 @@ const driftTierLabel = document.getElementById('drift-tier-label');
 const eventToast = document.getElementById('event-toast');
 const cornerDisclaimer = document.getElementById('corner-disclaimer');
 const btnMute = document.getElementById('btn-mute');
+const btnBboxToggle = document.getElementById('btn-bbox-toggle');
 
 // Overlay DOM refs
 const overlayStart = document.getElementById('overlay-start');
@@ -320,6 +321,9 @@ window.addEventListener('keydown', (e) => {
     state.startGame();
     syncOverlays();
   } else if (code === 'KeyB') {
+    state.toggleNpcBoundingBoxes();
+    syncBboxButton();
+  } else if (code === 'KeyV') {
     state.cycleBiomeLive();
     renderGarageOptions();
   } else if (code === 'KeyM') {
@@ -367,7 +371,20 @@ document.getElementById('btn-biome-hud').addEventListener('click', () => {
   state.cycleBiomeLive();
   renderGarageOptions();
 });
+function syncBboxButton() {
+  if (!btnBboxToggle) return;
+  const on = Boolean(state.config.showNpcBoundingBoxes);
+  btnBboxToggle.textContent = on ? 'BBOX: ON' : 'BBOX: OFF';
+  btnBboxToggle.classList.toggle('active', on);
+}
+
 btnMute.addEventListener('click', toggleMute);
+if (btnBboxToggle) {
+  btnBboxToggle.addEventListener('click', () => {
+    state.toggleNpcBoundingBoxes();
+    syncBboxButton();
+  });
+}
 
 function renderHearts() {
   const p = state.player;
@@ -475,5 +492,6 @@ function loop(now) {
 }
 
 renderGarageOptions();
+syncBboxButton();
 syncOverlays();
 requestAnimationFrame(loop);
