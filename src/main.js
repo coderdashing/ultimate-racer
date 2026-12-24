@@ -119,6 +119,11 @@ const btnRecenterGesture = document.getElementById('btn-recenter-gesture');
 const btnSwitchCamera = document.getElementById('btn-switch-camera');
 const driverWarningBanner = document.getElementById('driver-warning-banner');
 const driverCamNotice = document.getElementById('driver-cam-notice');
+const systemHealthBanner = document.getElementById('system-health-banner');
+const systemHealthText = document.getElementById('system-health-text');
+const btnHealthPause = document.getElementById('btn-health-pause');
+const btnHealthRefresh = document.getElementById('btn-health-refresh');
+const btnHealthDismiss = document.getElementById('btn-health-dismiss');
 const dialogCameraPreview = document.getElementById('dialog-camera-preview');
 const dialogVideoOverlay = document.getElementById('dialog-video-overlay');
 const dialogCameraPlaceholder = document.getElementById('dialog-camera-placeholder');
@@ -148,9 +153,192 @@ let driverDialogOpen = false;
 let driverDialogAnswered = false;
 let cameraContinueDialogOpen = false;
 let calibrationOpen = false;
-let calibrationAction = 'start'; // 'start' | 'resume'
+let calibrationAction = 'start'; // 'start' | 'resume' | 'pause'
 let startRaceAfterDialog = false;
 let selectedContinueMode = 'key';
+
+// Runtime health monitoring state (stuck vehicle / NPCs / broken power-ups)
+let healthLastPlayerZ = null;
+let playerStallTimer = 0;
+let npcStallTimer = 0;
+const lastNpcZMap = new Map();
+let healthPlayerAlerted = false;
+let healthNpcAlerted = false;
+let healthPowerupAlerted = false;
+
+function showHealthBanner(text, { severity = 'warn', showPause = false, showRefresh = true } = {}) {
+  if (!systemHealthBanner || !systemHealthText) return;
+  systemHealthText.textContent = text;
+  systemHealthBanner.classList.toggle('is-critical', severity === 'critical');
+  systemHealthBanner.classList.remove('hidden');
+  if (btnHealthPause) btnHealthPause.classList.toggle('hidden', !showPause);
+  if (btnHealthRefresh) btnHealthRefresh.classList.toggle('hidden', !showRefresh);
+}
+
+function hideHealthBanner() {
+  if (systemHealthBanner) systemHealthBanner.classList.add('hidden');
+}
+
+function isCameraPermissionDenied(err) {
+  return Boolean(
+    err &&
+      (err.name === 'NotAllowedError' ||
+        err.name === 'PermissionDeniedError' ||
+        /denied|permission/i.test(String(err.message || '')))
+  );
+}
+
+function handleCameraPermissionFailure(err, { inDialog = false } = {}) {
+  driverMonitor.stopCamera({ revertToKey: true });
+  driverMonitor.enabled = false;
+  driverMonitor.statusLabel = 'CAM OFF';
+  const denied = isCameraPermissionDenied(err);
+  const noticeText = denied
+    ? 'CAMERA PERMISSION DENIED — CAMERA MODE DID NOT WORK. SWITCHED TO KEY MODE.'
+    : 'CAMERA MODE DID NOT WORK. SWITCHED TO KEY MODE.';
+  driverMonitor.cameraNotice = { text: noticeText, timer: 4.5 };
+  if (inDialog && driverDialogError) {
+    driverDialogError.textContent = noticeText;
+    driverDialogError.classList.remove('hidden');
+  }
+  state.showToast('CAMERA MODE DID NOT WORK · KEY MODE', '#ff3355', 2.8);
+  syncDriverMiniPanel();
+  syncPauseSettings();
+}
+
+function safeTriggerItem() {
+  if (state.mode !== 'playing') return;
+  const p = state.player;
+  if (!p || !Array.isArray(p.itemStack)) {
+    if (!healthPowerupAlerted) {
+      healthPowerupAlerted = true;
+      showHealthBanner(
+        'Power-ups appear broken. Pause to check or refresh the page after play.',
+        { severity: 'warn', showPause: true, showRefresh: true }
+      );
+    }
+    return;
+  }
+  const beforeLen = p.itemStack.length;
+  if (beforeLen === 0) return;
+  try {
+    state.triggerItem();
+  } catch {
+    if (!healthPowerupAlerted) {
+      healthPowerupAlerted = true;
+      showHealthBanner(
+        'Power-ups appear broken. Pause to check or refresh the page after play.',
+        { severity: 'warn', showPause: true, showRefresh: true }
+      );
+    }
+    return;
+  }
+  if (p.itemStack.length >= beforeLen && !healthPowerupAlerted) {
+    healthPowerupAlerted = true;
+    showHealthBanner(
+      'Power-ups appear broken. Pause to check or refresh the page after play.',
+      { severity: 'warn', showPause: true, showRefresh: true }
+    );
+  }
+}
+
+function canPauseGame() {
+  if (typeof state.togglePause !== 'function') return false;
+  const prevMode = state.mode;
+  try {
+    state.togglePause();
+    const paused = state.mode === 'paused';
+    if (paused) state.togglePause();
+    else state.mode = prevMode;
+    return paused;
+  } catch {
+    state.mode = prevMode;
+    return false;
+  }
+}
+
+function checkRuntimeHealth(dt) {
+  const anyModal = garageOpen || driverDialogOpen || cameraContinueDialogOpen || calibrationOpen;
+  if (state.mode !== 'playing' || anyModal) {
+    playerStallTimer = 0;
+    npcStallTimer = 0;
+    healthLastPlayerZ = state.player ? state.player.z : null;
+    lastNpcZMap.clear();
+    return;
+  }
+
+  const p = state.player;
+  if (!p || !Number.isFinite(p.z)) {
+    playerStallTimer += dt;
+  } else if (healthLastPlayerZ === null || Math.abs(p.z - healthLastPlayerZ) > 0.25) {
+    healthLastPlayerZ = p.z;
+    playerStallTimer = 0;
+    healthPlayerAlerted = false;
+  } else {
+    playerStallTimer += dt;
+  }
+
+  if (playerStallTimer >= 2.5 && !healthPlayerAlerted) {
+    healthPlayerAlerted = true;
+    if (canPauseGame()) {
+      driverMonitor.setControlMode('key');
+      syncDriverMiniPanel();
+      syncPauseSettings();
+      showHealthBanner(
+        'Vehicle does not seem to be moving. Switched to Key mode — press P to pause right away or refresh.',
+        { severity: 'warn', showPause: true, showRefresh: true }
+      );
+    } else {
+      closeCalibrationOverlay();
+      state.reset();
+      state.mode = 'start';
+      syncDriverMiniPanel();
+      syncOverlays();
+      showHealthBanner(
+        'Vehicle does not appear to be moving. Please refresh the page to restart.',
+        { severity: 'critical', showPause: false, showRefresh: true }
+      );
+      return;
+    }
+  }
+
+  // NPC movement check (only when player is moving normally)
+  if (playerStallTimer < 0.5 && Array.isArray(state.rivals) && state.rivals.length > 0) {
+    let anyActiveNpc = false;
+    let anyNpcMoved = false;
+    for (const r of state.rivals) {
+      if (!r || r.spunOut > 0) continue;
+      anyActiveNpc = true;
+      const prevZ = lastNpcZMap.get(r.id);
+      if (prevZ === undefined || !Number.isFinite(r.z) || Math.abs(r.z - prevZ) > 0.25) {
+        anyNpcMoved = true;
+        lastNpcZMap.set(r.id, r.z);
+      }
+    }
+    if (anyActiveNpc && !anyNpcMoved) {
+      npcStallTimer += dt;
+      if (npcStallTimer >= 3.0 && !healthNpcAlerted) {
+        healthNpcAlerted = true;
+        showHealthBanner(
+          'NPCs do not seem to be moving. Pause to check or refresh the page after play.',
+          { severity: 'warn', showPause: true, showRefresh: true }
+        );
+      }
+    } else {
+      npcStallTimer = 0;
+      healthNpcAlerted = false;
+    }
+  }
+
+  // Basic power-up stack integrity check
+  if (p && !Array.isArray(p.itemStack) && !healthPowerupAlerted) {
+    healthPowerupAlerted = true;
+    showHealthBanner(
+      'Power-ups appear broken. Pause to check or refresh the page after play.',
+      { severity: 'warn', showPause: true, showRefresh: true }
+    );
+  }
+}
 
 const GESTURE_HINTS = {
   key: 'Keyboard mode: A/D or ←/→ steer · Shift/Space drift · W/E or ⚡ button for power-up.',
@@ -766,7 +954,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (state.mode === 'playing') {
-      state.triggerItem();
+      safeTriggerItem();
     }
   } else if (code === 'KeyP' || code === 'Escape') {
     if (state.mode === 'playing' || state.mode === 'paused') {
@@ -833,16 +1021,35 @@ if (btnTitlePause) {
 if (btnUsePowerup) {
   btnUsePowerup.addEventListener('click', () => {
     if (state.mode === 'playing') {
-      state.triggerItem();
+      safeTriggerItem();
     }
   });
 }
 if (hudItemSlot) {
   hudItemSlot.addEventListener('click', () => {
     if (state.mode === 'playing') {
-      state.triggerItem();
+      safeTriggerItem();
     }
   });
+}
+
+if (btnHealthPause) {
+  btnHealthPause.addEventListener('click', () => {
+    if (state.mode === 'playing') {
+      driverMonitor.lastPauseReason = 'PAUSED TO CHECK AN ISSUE.';
+      state.mode = 'paused';
+      syncOverlays();
+    }
+    hideHealthBanner();
+  });
+}
+if (btnHealthRefresh) {
+  btnHealthRefresh.addEventListener('click', () => {
+    window.location.reload();
+  });
+}
+if (btnHealthDismiss) {
+  btnHealthDismiss.addEventListener('click', hideHealthBanner);
 }
 
 // Title screen Camera toggle + KEY / HAND / HEAD selector
@@ -859,10 +1066,8 @@ if (btnTitleCamera) {
       await driverMonitor.startCamera(driverVideo, { enrollNow: true });
       driverDialogAnswered = true;
       state.showToast('CAMERA ON · HAND/HEAD UNLOCKED', '#39ff88', 1.6);
-    } catch {
-      driverMonitor.stopCamera({ revertToKey: true });
-      driverMonitor.enabled = false;
-      state.showToast('CAMERA UNAVAILABLE', '#ff3355', 1.8);
+    } catch (err) {
+      handleCameraPermissionFailure(err);
     }
     syncDriverMiniPanel();
   });
@@ -915,9 +1120,8 @@ if (btnPauseCamera) {
     try {
       await driverMonitor.startCamera(driverVideo, { enrollNow: !driverMonitor.storedProfile });
       state.showToast('CAMERA ON · HAND/HEAD UNLOCKED', '#39ff88', 1.4);
-    } catch {
-      driverMonitor.stopCamera({ revertToKey: true });
-      state.showToast('CAMERA UNAVAILABLE', '#ff3355', 1.8);
+    } catch (err) {
+      handleCameraPermissionFailure(err);
     }
     syncDriverMiniPanel();
     syncPauseSettings();
@@ -952,9 +1156,8 @@ if (btnCamKeepOn) {
     try {
       await driverMonitor.startCamera(driverVideo, { enrollNow: !driverMonitor.storedProfile });
       driverMonitor.setControlMode(selectedContinueMode);
-    } catch {
-      driverMonitor.stopCamera({ revertToKey: true });
-      state.showToast('CAMERA UNAVAILABLE · KEY MODE', '#ff3355', 2.0);
+    } catch (err) {
+      handleCameraPermissionFailure(err);
     }
     startOrCalibrate('start');
   });
@@ -1047,10 +1250,7 @@ if (btnDialogUseCam) {
     } catch (err) {
       if (dialogCameraPreview) dialogCameraPreview.classList.add('hidden');
       if (dialogCameraPlaceholder) dialogCameraPlaceholder.classList.remove('hidden');
-      if (driverDialogError) {
-        driverDialogError.textContent = `Camera unavailable: ${err.message || err}`;
-        driverDialogError.classList.remove('hidden');
-      }
+      handleCameraPermissionFailure(err, { inDialog: true });
     }
   });
 }
@@ -1066,11 +1266,16 @@ if (btnDriverYes) {
       driverMonitor.setControlMode(chosenMode);
       state.showToast(`CAMERA ON · ${CONTROL_MODE_META[driverMonitor.controlMode].label} MODE`, '#39ff88', 1.6);
     } catch (err) {
-      driverMonitor.stopCamera({ revertToKey: true });
-      if (driverDialogError) {
-        driverDialogError.textContent = `Camera error: ${err.message || err}`;
-        driverDialogError.classList.remove('hidden');
+      handleCameraPermissionFailure(err, { inDialog: true });
+      closeDriverDialog();
+      if (startRaceAfterDialog || state.mode === 'start') {
+        state.startGame();
+      } else if (state.mode === 'paused') {
+        driverMonitor.lastPauseReason = null;
+        state.mode = 'playing';
       }
+      syncDriverMiniPanel();
+      syncOverlays();
       return;
     }
 
@@ -1117,8 +1322,8 @@ if (btnSwitchCamera) {
       await driverMonitor.startCamera(driverVideo, { enrollNow: true });
       state.showToast('LIVE CAMERA ACTIVE', '#39ff88', 1.6);
       syncDriverMiniPanel();
-    } catch {
-      state.showToast('CAMERA ACCESS DENIED', '#ff3355', 2.0);
+    } catch (err) {
+      handleCameraPermissionFailure(err);
     }
   });
 }
@@ -1343,7 +1548,7 @@ const effectiveInput = { left: false, right: false, drift: false, steerValue: nu
 
 const gestureCallbacks = {
   onPowerUp: () => {
-    if (state.mode === 'playing') state.triggerItem();
+    if (state.mode === 'playing') safeTriggerItem();
   },
   onPause: (reason) => {
     if (state.mode === 'playing') {
@@ -1414,6 +1619,7 @@ function loop(now) {
   effectiveInput.drift = input.drift;
 
   state.update(dt, effectiveInput);
+  checkRuntimeHealth(dt);
   pipeline.tickScroll(state);
   renderer3d.render(state);
   cornerViews.render(state);

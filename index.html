@@ -112,11 +112,24 @@
       </div>
     </aside>
 
-    <!-- Hazard Attention Warning Banner (Barrier / Car Ahead while inattentive) -->
-    <div id="driver-warning-banner" class="driver-warning-banner hidden" role="alert" aria-live="assertive"></div>
+    <!-- Camera-Related Warning & Error Stack (docked directly beneath the telemetry panel) -->
+    <div id="driver-alerts-stack" class="driver-alerts-stack">
+      <!-- Hazard Attention Warning Banner (Barrier / Car Ahead while inattentive) -->
+      <div id="driver-warning-banner" class="driver-warning-banner hidden" role="alert" aria-live="assertive"></div>
 
-    <!-- Temporary Camera Auto-Off Notice (independent of gameplay toasts) -->
-    <div id="driver-cam-notice" class="driver-cam-notice hidden" role="status" aria-live="polite"></div>
+      <!-- Temporary Camera Auto-Off / Permission Notice (independent of gameplay toasts) -->
+      <div id="driver-cam-notice" class="driver-cam-notice hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Runtime Health Banner (stuck vehicle, stuck NPCs, or broken power-ups) -->
+    <div id="system-health-banner" class="system-health-banner hidden" role="alert" aria-live="assertive">
+      <span id="system-health-text" class="system-health-text"></span>
+      <div class="system-health-actions">
+        <button id="btn-health-pause" class="health-btn hidden" type="button">PAUSE</button>
+        <button id="btn-health-refresh" class="health-btn health-btn-primary hidden" type="button">REFRESH</button>
+        <button id="btn-health-dismiss" class="health-btn health-btn-dismiss" type="button" aria-label="Dismiss alert">×</button>
+      </div>
+    </div>
 
     <!-- Active Power-Ups In-Use Indicator Strip -->
     <div id="active-powerups" class="active-powerups" aria-live="polite"></div>

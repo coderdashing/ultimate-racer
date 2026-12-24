@@ -1592,55 +1592,133 @@ kbd {
 }
 
 /* Hazard Attention Warning Banner */
-.driver-warning-banner {
+/* Camera-Related Alerts Stack (docked directly below the telemetry panel) */
+.driver-alerts-stack {
   position: absolute;
-  top: 112px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(25vh + 148px);
+  right: 14px;
   z-index: 30;
-  padding: 10px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(320px, 44vw);
+  pointer-events: none;
+}
+
+.driver-warning-banner {
+  padding: 9px 14px;
   border-radius: 10px;
   font-family: var(--font-mono);
-  font-size: clamp(13px, 1.3vw, 18px);
+  font-size: clamp(11px, 1vw, 13px);
   font-weight: 900;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  text-align: right;
   color: #fff;
-  background: rgba(255, 51, 85, 0.9);
+  background: rgba(255, 51, 85, 0.92);
   border: 2px solid #ffd43b;
-  box-shadow: 0 0 30px rgba(255, 51, 85, 0.85);
+  box-shadow: 0 0 24px rgba(255, 51, 85, 0.72);
   pointer-events: none;
   animation: driverWarnPulse 0.45s ease-in-out infinite alternate;
 }
 
 .driver-warning-banner.is-warn {
-  background: rgba(255, 123, 0, 0.9);
+  background: rgba(255, 123, 0, 0.92);
   border-color: #fff;
-  box-shadow: 0 0 24px rgba(255, 123, 0, 0.75);
+  box-shadow: 0 0 20px rgba(255, 123, 0, 0.68);
 }
 
 @keyframes driverWarnPulse {
-  from { transform: translateX(-50%) scale(0.98); }
-  to { transform: translateX(-50%) scale(1.03); }
+  from { transform: scale(0.98); }
+  to { transform: scale(1.02); }
 }
 
-/* Dedicated Temporary Camera Auto-Off Notice */
+/* Dedicated Temporary Camera Auto-Off / Permission Notice */
 .driver-cam-notice {
-  position: absolute;
-  top: 164px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 29;
-  padding: 8px 18px;
-  border-radius: 999px;
+  padding: 7px 12px;
+  border-radius: 10px;
   font-family: var(--font-mono);
-  font-size: clamp(11px, 1.05vw, 14px);
+  font-size: clamp(10px, 0.9vw, 12px);
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  text-align: right;
   color: #fff6d6;
   background: rgba(28, 16, 4, 0.92);
   border: 1.5px solid var(--neon-gold);
-  box-shadow: 0 0 22px rgba(255, 212, 59, 0.45);
+  box-shadow: 0 0 18px rgba(255, 212, 59, 0.42);
   pointer-events: none;
+}
+
+/* Runtime Health Banner (stuck vehicle / NPCs / power-ups) */
+.system-health-banner {
+  position: absolute;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(680px, 92vw);
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fff6d6;
+  background: rgba(28, 14, 4, 0.95);
+  border: 1.5px solid var(--neon-gold);
+  box-shadow: 0 0 26px rgba(255, 212, 59, 0.4);
+}
+
+.system-health-banner.is-critical {
+  color: #fff;
+  background: rgba(45, 6, 16, 0.96);
+  border-color: var(--neon-red);
+  box-shadow: 0 0 28px rgba(255, 51, 85, 0.55);
+}
+
+.system-health-text {
+  line-height: 1.35;
+}
+
+.system-health-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.health-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.health-btn:hover {
+  border-color: var(--neon-cyan);
+  background: rgba(0, 245, 255, 0.16);
+}
+
+.health-btn-primary {
+  border-color: var(--neon-gold);
+  color: var(--neon-gold);
+}
+
+.health-btn-dismiss {
+  padding: 4px 8px;
+  font-size: 14px;
+  line-height: 1;
 }
 
 /* On-Screen Control Mode Indicator Icon (KEY / HAND / HEAD) */
