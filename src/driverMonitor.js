@@ -630,6 +630,11 @@ export class DriverMonitor {
     this.gestureFps = 0;
     this.gestureFrameCount = 0;
     this.gestureFpsAccum = 0;
+    this.maxTelemetryFrames = 30;
+    this.frameDtSamples = [];
+    this.fbInferenceSamples = [];
+    this.lastInferenceMs = 0;
+    this.lastTelemetryTextMs = 0;
 
     // Gesture calibration & live outputs
     this.gestureBaseline = null;
@@ -670,6 +675,7 @@ export class DriverMonitor {
     this.cameraNotice = { text: '', timer: 0 };
     this.lastBeepTime = -10;
     this.statusLabel = 'CAM OFF';
+    this.metricsLabel = '';
     this.lastPauseReason = null;
     this.lastRoundEndReason = null;
   }
@@ -699,6 +705,33 @@ export class DriverMonitor {
     return profile;
   }
 
+  recordFrameDt(dt) {
+    if (dt <= 0) return;
+    this.frameDtSamples.push(dt);
+    if (this.frameDtSamples.length > this.maxTelemetryFrames) {
+      this.frameDtSamples.shift();
+    }
+    let dtSum = 0;
+    for (let i = 0; i < this.frameDtSamples.length; i++) {
+      dtSum += this.frameDtSamples[i];
+    }
+    if (dtSum > 0) {
+      this.gestureFps = Math.round(this.frameDtSamples.length / dtSum);
+    }
+  }
+
+  recordFallbackInference(ms) {
+    this.fbInferenceSamples.push(ms);
+    if (this.fbInferenceSamples.length > this.maxTelemetryFrames) {
+      this.fbInferenceSamples.shift();
+    }
+    let sum = 0;
+    for (let i = 0; i < this.fbInferenceSamples.length; i++) {
+      sum += this.fbInferenceSamples[i];
+    }
+    this.lastInferenceMs = sum / this.fbInferenceSamples.length;
+  }
+
   recenterBaseline() {
     this.gestureBaseline = null;
     this.smoothedHandSteer = 0;
@@ -718,6 +751,10 @@ export class DriverMonitor {
     this.gestureSteer.value = 0;
     this.detectedHandCount = 0;
     this.noHandsTimer = 0;
+    this.frameDtSamples = [];
+    this.fbInferenceSamples = [];
+    this.lastTelemetryTextMs = 0;
+    this.metricsLabel = '';
   }
 
   needsCalibration() {
@@ -740,6 +777,10 @@ export class DriverMonitor {
     this.gestureSteer.value = 0;
     this.detectedHandCount = 0;
     this.noHandsTimer = 0;
+    this.frameDtSamples = [];
+    this.fbInferenceSamples = [];
+    this.lastTelemetryTextMs = 0;
+    this.metricsLabel = '';
   }
 
   cancelCalibration() {
@@ -1373,14 +1414,8 @@ export class DriverMonitor {
       return;
     }
 
-    // Uniform FPS across all body actions (hand, head, and engagement)
-    this.gestureFpsAccum += dt;
-    this.gestureFrameCount += 1;
-    if (this.gestureFpsAccum >= 0.5) {
-      this.gestureFps = Math.round(this.gestureFrameCount / this.gestureFpsAccum);
-      this.gestureFrameCount = 0;
-      this.gestureFpsAccum = 0;
-    }
+    // Smooth FPS over a sliding window of at most 30 frames
+    this.recordFrameDt(dt);
 
     const canTrigger = allowActions && state.mode === 'playing';
 
@@ -1390,6 +1425,7 @@ export class DriverMonitor {
 
       if (this.controlMode === 'hand') {
         const res = this.vision.detectHands(this.videoEl, nowMs);
+        this.lastInferenceMs = this.vision.avgHandInferenceMs;
         if (!res) return;
         const { left, right } = res;
 
@@ -1522,6 +1558,7 @@ export class DriverMonitor {
 
       if (this.controlMode === 'head') {
         const face = this.vision.detectFace(this.videoEl, nowMs);
+        this.lastInferenceMs = this.vision.avgFaceInferenceMs;
         if (!face) return;
 
         if (face.detected) {
@@ -1621,7 +1658,9 @@ export class DriverMonitor {
     }
 
     // === Fallback Path: Pixel Heuristics (used only while loading or if CDN/offline) ===
+    const fbInferStartMs = performance.now();
     const snap = analyzeGestureFrame(this.videoEl, this.gestureCanvas, this.prevGestureLuma, this.colorRef);
+    this.recordFallbackInference(performance.now() - fbInferStartMs);
     if (!snap) return;
     if (!this.colorRef && snap.sampledColors) this.colorRef = snap.sampledColors;
     this.prevGestureLuma = snap.nextLuma;
@@ -1851,6 +1890,24 @@ export class DriverMonitor {
     }
   }
 
+  updateMetricsLabel(state) {
+    if (!this.cameraActive) {
+      this.metricsLabel = '';
+      return;
+    }
+    const nowMs = performance.now();
+    if (nowMs - this.lastTelemetryTextMs < 100 && this.metricsLabel) {
+      return;
+    }
+    this.lastTelemetryTextMs = nowMs;
+    const steerVal =
+      this.controlMode === 'key'
+        ? (state && state.player ? state.player.steerAngle : 0)
+        : this.gestureSteer.value;
+    const dir = steerVal < -0.05 ? '←' : steerVal > 0.05 ? '→' : '●';
+    this.metricsLabel = `${dir} (${steerVal.toFixed(2)}x) · ${this.gestureFps} FPS · ${this.lastInferenceMs.toFixed(1)}ms`;
+  }
+
   update(dt, state, callbacks = {}) {
     const clampedDt = Math.min(dt, 0.05);
 
@@ -1861,12 +1918,30 @@ export class DriverMonitor {
     if (state.mode !== 'playing') {
       this.warningBanner.active = false;
       this.noHandsTimer = 0;
-      // Keep live tracking overlays updated on Title Screen & Camera Setup dialog without firing actions
-      if (this.enabled && this.cameraActive && this.controlMode !== 'key') {
-        this.updateGestures(clampedDt, state, callbacks, { allowActions: false });
+      // Keep live tracking overlays and telemetry measurements updated while camera is on
+      if (this.enabled && this.cameraActive) {
+        if (this.controlMode !== 'key') {
+          this.updateGestures(clampedDt, state, callbacks, { allowActions: false });
+        } else {
+          this.gestureSteer.left = false;
+          this.gestureSteer.right = false;
+          if (this.videoEl && this.videoEl.readyState >= 2) {
+            this.recordFrameDt(clampedDt);
+            if (this.vision.status === 'ready') {
+              this.vision.detectFace(this.videoEl, performance.now());
+              this.lastInferenceMs = this.vision.avgFaceInferenceMs;
+            } else {
+              const t0 = performance.now();
+              extractPhysicalFeatures(this.videoEl, this.scratchCanvas);
+              this.recordFallbackInference(performance.now() - t0);
+            }
+          }
+        }
+        this.updateMetricsLabel(state);
       } else {
         this.gestureSteer.left = false;
         this.gestureSteer.right = false;
+        this.metricsLabel = '';
       }
       if (this.vision.status === 'loading' && this.cameraActive) {
         this.statusLabel = 'LOADING AI TRACKER...';
@@ -1888,6 +1963,9 @@ export class DriverMonitor {
     this.updateGestures(clampedDt, state, callbacks, { allowActions: true });
 
     if (this.cameraActive && this.videoEl && this.videoEl.readyState >= 2) {
+      if (this.controlMode === 'key') {
+        this.recordFrameDt(clampedDt);
+      }
       if (this.vision.status === 'ready') {
         const nowMs = performance.now();
         let engaged = false;
@@ -1896,17 +1974,24 @@ export class DriverMonitor {
           engaged = Boolean(face && face.detected && Math.abs(face.yawProxy) < 0.55);
         } else {
           const face = this.vision.detectFace(this.videoEl, nowMs);
+          if (this.controlMode === 'key') {
+            this.lastInferenceMs = this.vision.avgFaceInferenceMs;
+          }
           engaged = Boolean(face && face.detected && Math.abs(face.yawProxy) < 0.55);
         }
         this.lastHumanDetected = engaged;
         this.isLooking = engaged;
         this.matchScore = engaged ? 1.0 : 0.0;
       } else {
+        const engageStartMs = performance.now();
         const current = extractPhysicalFeatures(this.videoEl, this.scratchCanvas);
         if (current && this.storedProfile && this.storedProfile.features) {
           this.matchScore = comparePhysicalFeatures(this.storedProfile.features, current);
           const hasSignal = current.lumNorm > 0.05;
           this.isLooking = hasSignal && this.matchScore >= 0.58;
+        }
+        if (this.controlMode === 'key') {
+          this.recordFallbackInference(performance.now() - engageStartMs);
         }
       }
     }
@@ -2000,10 +2085,6 @@ export class DriverMonitor {
         this.setControlMode('key');
         this.warningBanner.active = false;
         this.statusLabel = 'NO HANDS · KEY MODE';
-        this.cameraNotice = {
-          text: 'NO HANDS VISIBLE (5s) · SWITCHED TO KEY MODE',
-          timer: 4.0,
-        };
         state.showToast('NO HANDS (5s) · SWITCHED TO KEY MODE', '#ffd43b', 2.4);
       }
     }
@@ -2020,6 +2101,7 @@ export class DriverMonitor {
       if (hazardAfterTen) {
         this.postTenSecActive = false;
         this.postTenSecTimer = 0;
+        this.warningBanner.active = false;
         const reasonText = collidedAfterTen
           ? 'ROUND STOPPED: Collided right after 10 seconds of no camera response.'
           : 'ROUND STOPPED: Went off-road right after 10 seconds of no camera response.';
@@ -2045,12 +2127,20 @@ export class DriverMonitor {
       } else if (this.postTenSecTimer >= 1.5) {
         this.postTenSecActive = false;
         this.postTenSecTimer = 0;
+        this.warningBanner.active = false;
         this.lastPauseReason = 'AUTO-PAUSED: Camera detected no response for 10 seconds.';
         this.statusLabel = 'AUTO-PAUSED (10s)';
         state.mode = 'paused';
         state.showToast('GAME PAUSED: 10s NO RESPONSE', '#ffd43b', 2.4);
       } else {
-        this.statusLabel = `10s ELAPSED · CHECKING (${(1.5 - this.postTenSecTimer).toFixed(1)}s)`;
+        const checkRem = Math.max(0, 1.5 - this.postTenSecTimer);
+        this.statusLabel = `10s ELAPSED · CHECKING (${checkRem.toFixed(1)}s)`;
+        this.warningBanner = {
+          active: true,
+          text: `⚠ 10s NO RESPONSE — CHECKING (${checkRem.toFixed(1)}s)`,
+          severity: 'critical',
+          hazard: null,
+        };
       }
       return;
     }
@@ -2062,8 +2152,24 @@ export class DriverMonitor {
 
       if (this.consecutiveTimeouts === 0) {
         this.statusLabel = `NO FACE MATCH (${Math.round(this.matchScore * 100)}%) · CAM OFF IN ${remaining.toFixed(1)}s`;
+        if (!this.warningBanner.active) {
+          this.warningBanner = {
+            active: true,
+            text: `⚠ NO ENGAGEMENT — CAM OFF IN ${remaining.toFixed(1)}s`,
+            severity: remaining < 2.0 ? 'critical' : 'warn',
+            hazard: null,
+          };
+        }
       } else {
         this.statusLabel = `NO CAMERA RESPONSE · CHECK IN ${remaining.toFixed(1)}s`;
+        if (!this.warningBanner.active) {
+          this.warningBanner = {
+            active: true,
+            text: `⚠ NO CAMERA RESPONSE — CHECK IN ${remaining.toFixed(1)}s`,
+            severity: remaining < 2.0 ? 'critical' : 'warn',
+            hazard: null,
+          };
+        }
       }
 
       if (this.unresponsiveTimer >= 5.0) {
@@ -2071,25 +2177,24 @@ export class DriverMonitor {
         this.consecutiveTimeouts += 1;
 
         if (this.consecutiveTimeouts === 1) {
-          // 1st consecutive 5s timeout: turn camera off and revert control mode to KEY
+          // 1st consecutive 5s timeout: turn camera off and revert control mode to KEY (toast only)
           this.stopCamera({ revertToKey: true });
           this.isLooking = false;
+          this.warningBanner.active = false;
           this.statusLabel = 'CAM OFF · KEY MODE (1/2)';
-          this.cameraNotice = {
-            text: 'CAMERA AUTOMATICALLY TURNED OFF (5s NO RESPONSE) · SWITCHED TO KEY MODE',
-            timer: 4.0,
-          };
-          state.showToast('CAMERA OFF · SWITCHED TO KEY MODE', '#ffd43b', 2.4);
+          state.showToast('CAMERA OFF (5s NO RESPONSE) · SWITCHED TO KEY MODE', '#ffd43b', 2.4);
         } else {
           // 2nd consecutive 5s timeout (10s total): pause unless player collides or goes off-road right after 10s
           this.stopCamera({ revertToKey: true });
           this.isLooking = false;
+          this.warningBanner.active = false;
           this.postTenSecActive = true;
           this.postTenSecTimer = 0;
           this.tenSecCollisionBaseline = state.player ? state.player.lastCollisionTime : -1;
           this.statusLabel = '10s ELAPSED · CHECKING';
         }
       }
+      this.updateMetricsLabel(state);
     } else if (this.cameraActive && this.isLooking) {
       this.unresponsiveTimer = 0;
       this.consecutiveTimeouts = 0;
@@ -2099,24 +2204,24 @@ export class DriverMonitor {
       if (this.vision.status === 'loading') {
         this.statusLabel = 'LOADING AI TRACKER...';
       } else if (this.controlMode === 'head') {
-        const dir = this.gestureSteer.left ? '←' : this.gestureSteer.right ? '→' : '●';
-        this.statusLabel = `HEAD[${tag}] ${dir} (${this.gestureSteer.value.toFixed(2)}x)`;
+        this.statusLabel = `HEAD[${tag}]`;
       } else if (this.controlMode === 'hand') {
         if (this.detectedHandCount === 0 && this.noHandsTimer > 0) {
           this.statusLabel = `NO HANDS · KEY IN ${Math.max(0, 5.0 - this.noHandsTimer).toFixed(1)}s`;
         } else if (this.detectedHandCount === 1) {
           this.statusLabel = '1 HAND MISSING · SHOW BOTH';
         } else {
-          const dir = this.gestureSteer.left ? '←' : this.gestureSteer.right ? '→' : '●';
           const kind = this.lastGestureLabel === 'HANDLEBAR' ? `BAR ${this.barYawDeg}°` : 'WHEEL';
-          this.statusLabel = `${kind}[${tag}] ${dir} (${this.gestureSteer.value.toFixed(2)}x)`;
+          this.statusLabel = `${kind}[${tag}]`;
         }
       } else {
-        this.statusLabel = `DRIVER MATCH ${Math.round(this.matchScore * 100)}%`;
+        this.statusLabel = `KEY[${tag}] MATCH ${Math.round(this.matchScore * 100)}%`;
       }
+      this.updateMetricsLabel(state);
     } else if (!this.cameraActive) {
       this.unresponsiveTimer = 0;
       this.statusLabel = 'CAM OFF';
+      this.metricsLabel = '';
     }
   }
 }

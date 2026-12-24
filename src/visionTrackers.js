@@ -18,6 +18,14 @@ export class VisionTrackers {
     this.lastFaceVideoTime = -1;
     this.lastHandResult = null;
     this.lastFaceResult = null;
+    this.maxInferenceSamples = 30;
+    this.handInferenceSamples = [];
+    this.faceInferenceSamples = [];
+    this.lastHandInferenceMs = 0;
+    this.lastFaceInferenceMs = 0;
+    this.avgHandInferenceMs = 0;
+    this.avgFaceInferenceMs = 0;
+    this.lastInferenceMs = 0;
     this.webAiStatus = 'unchecked';
     this.logged21Landmarks = false;
     this.error = null;
@@ -251,6 +259,7 @@ export class VisionTrackers {
 
     const frameSource = this.prepareSpectrumFrame(videoEl) || videoEl;
 
+    const inferStartMs = performance.now();
     let result;
     try {
       result = this.handLandmarker.detectForVideo(frameSource, ts);
@@ -266,6 +275,17 @@ export class VisionTrackers {
         return null;
       }
     }
+    this.lastHandInferenceMs = performance.now() - inferStartMs;
+    this.handInferenceSamples.push(this.lastHandInferenceMs);
+    if (this.handInferenceSamples.length > this.maxInferenceSamples) {
+      this.handInferenceSamples.shift();
+    }
+    let handInferSum = 0;
+    for (let i = 0; i < this.handInferenceSamples.length; i++) {
+      handInferSum += this.handInferenceSamples[i];
+    }
+    this.avgHandInferenceMs = handInferSum / this.handInferenceSamples.length;
+    this.lastInferenceMs = this.avgHandInferenceMs;
 
     const rawHands = result && result.landmarks ? result.landmarks : [];
     const hands = rawHands.map((lm) => {
@@ -324,6 +344,7 @@ export class VisionTrackers {
 
     const frameSource = this.prepareSpectrumFrame(videoEl) || videoEl;
 
+    const inferStartMs = performance.now();
     let result;
     try {
       result = this.faceLandmarker.detectForVideo(frameSource, ts);
@@ -339,6 +360,17 @@ export class VisionTrackers {
         return null;
       }
     }
+    this.lastFaceInferenceMs = performance.now() - inferStartMs;
+    this.faceInferenceSamples.push(this.lastFaceInferenceMs);
+    if (this.faceInferenceSamples.length > this.maxInferenceSamples) {
+      this.faceInferenceSamples.shift();
+    }
+    let faceInferSum = 0;
+    for (let i = 0; i < this.faceInferenceSamples.length; i++) {
+      faceInferSum += this.faceInferenceSamples[i];
+    }
+    this.avgFaceInferenceMs = faceInferSum / this.faceInferenceSamples.length;
+    this.lastInferenceMs = this.avgFaceInferenceMs;
 
     if (!result || !result.faceLandmarks || result.faceLandmarks.length === 0) {
       const empty = { detected: false };

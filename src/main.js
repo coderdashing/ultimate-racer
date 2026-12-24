@@ -90,6 +90,11 @@ const btnPauseCamera = document.getElementById('btn-pause-camera');
 const pauseOptControl = document.getElementById('pause-opt-control');
 const pauseRowCalibrate = document.getElementById('pause-row-calibrate');
 const btnPauseCalibrate = document.getElementById('btn-pause-calibrate');
+const pauseRowTelemetry = document.getElementById('pause-row-telemetry');
+const btnPauseTelemetry = document.getElementById('btn-pause-telemetry');
+const btnPauseDebug = document.getElementById('btn-pause-debug');
+const btnPausePath = document.getElementById('btn-pause-path');
+const btnGaragePath = document.getElementById('btn-garage-path');
 const btnTitlePause = document.getElementById('btn-title-pause');
 const pauseOptDifficulty = document.getElementById('pause-opt-difficulty');
 
@@ -100,6 +105,8 @@ const hudControlModeIcon = document.getElementById('hud-control-mode-icon');
 const hudControlModeText = document.getElementById('hud-control-mode-text');
 const btnTitleCamera = document.getElementById('btn-title-camera');
 const titleModeGroup = document.getElementById('title-mode-group');
+const btnTitlePreview = document.getElementById('btn-title-preview');
+const btnTitleDebug = document.getElementById('btn-title-debug');
 const titleModeDefault = document.getElementById('title-mode-default');
 const titleVideoWrap = document.getElementById('title-video-wrap');
 const titleCameraPreview = document.getElementById('title-camera-preview');
@@ -115,6 +122,9 @@ const driverVideo = document.getElementById('driver-video');
 const driverVideoOverlay = document.getElementById('driver-video-overlay');
 const driverCamOffBadge = document.getElementById('driver-cam-off-badge');
 const driverMiniStatus = document.getElementById('driver-mini-status');
+const driverMiniMetrics = document.getElementById('driver-mini-metrics');
+const debugOverlay = document.getElementById('debug-overlay');
+const debugOverlayBody = document.getElementById('debug-overlay-body');
 const btnRecenterGesture = document.getElementById('btn-recenter-gesture');
 const btnSwitchCamera = document.getElementById('btn-switch-camera');
 const driverWarningBanner = document.getElementById('driver-warning-banner');
@@ -156,6 +166,35 @@ let calibrationOpen = false;
 let calibrationAction = 'start'; // 'start' | 'resume' | 'pause'
 let startRaceAfterDialog = false;
 let selectedContinueMode = 'key';
+let showTitlePreview = true;
+let showTelemetryPanel = true;
+let showDebugView = false;
+
+function isKeyMode() {
+  return driverMonitor.controlMode === 'key';
+}
+
+function toggleTelemetryView() {
+  if (!driverMonitor.cameraActive) return;
+  showTelemetryPanel = !showTelemetryPanel;
+  syncDriverMiniPanel();
+  syncPauseSettings();
+  state.showToast(`TELEMETRY: ${showTelemetryPanel ? 'ON' : 'OFF'}`, showTelemetryPanel ? '#39ff88' : '#00f5ff', 1.1);
+}
+
+function toggleDebugView() {
+  showDebugView = !showDebugView;
+  if (debugOverlay) debugOverlay.classList.toggle('hidden', !showDebugView);
+  syncControlModeUI();
+  syncPauseSettings();
+  state.showToast(`DEBUG VIEW: ${showDebugView ? 'ON' : 'OFF'}`, showDebugView ? '#39ff88' : '#00f5ff', 1.1);
+}
+
+function toggleProjectedPathView() {
+  state.toggleProjectedPath();
+  syncPauseSettings();
+  renderGarageOptions();
+}
 
 // Runtime health monitoring state (stuck vehicle / NPCs / broken power-ups)
 let healthLastPlayerZ = null;
@@ -393,8 +432,9 @@ function syncControlModeUI() {
     titleGestureHint.classList.toggle('hidden', !camOn);
   }
   if (titleVideoWrap && titleCameraPreview) {
-    titleVideoWrap.classList.toggle('hidden', !camOn);
-    if (camOn && driverMonitor.stream) {
+    const showPreview = camOn && showTitlePreview;
+    titleVideoWrap.classList.toggle('hidden', !showPreview);
+    if (showPreview && driverMonitor.stream) {
       if (titleCameraPreview.srcObject !== driverMonitor.stream) {
         titleCameraPreview.srcObject = driverMonitor.stream;
         titleCameraPreview.play().catch(() => {});
@@ -402,6 +442,15 @@ function syncControlModeUI() {
     } else if (!camOn) {
       titleCameraPreview.srcObject = null;
     }
+  }
+  if (btnTitlePreview) {
+    btnTitlePreview.classList.toggle('hidden', !camOn);
+    btnTitlePreview.textContent = showTitlePreview ? 'PREVIEW: ON' : 'PREVIEW: OFF';
+    btnTitlePreview.classList.toggle('active', showTitlePreview);
+  }
+  if (btnTitleDebug) {
+    btnTitleDebug.textContent = showDebugView ? 'DEBUG: ON' : 'DEBUG: OFF';
+    btnTitleDebug.classList.toggle('active', showDebugView);
   }
 
   // Camera Setup dialog controls
@@ -493,6 +542,22 @@ function syncPauseSettings() {
       btnPauseCalibrate.textContent =
         driverMonitor.controlMode === 'hand' ? '✋ CALIBRATE HAND' : '🙂 CALIBRATE HEAD';
     }
+  }
+  if (pauseRowTelemetry && btnPauseTelemetry) {
+    pauseRowTelemetry.classList.toggle('hidden', !camOn);
+    if (camOn) {
+      btnPauseTelemetry.textContent = showTelemetryPanel ? 'ON' : 'OFF';
+      btnPauseTelemetry.classList.toggle('active', showTelemetryPanel);
+    }
+  }
+  if (btnPauseDebug) {
+    btnPauseDebug.textContent = showDebugView ? 'ON' : 'OFF';
+    btnPauseDebug.classList.toggle('active', showDebugView);
+  }
+  if (btnPausePath) {
+    const on = state.config.showProjectedPath !== false;
+    btnPausePath.textContent = on ? 'ON' : 'OFF';
+    btnPausePath.classList.toggle('active', on);
   }
   if (pauseOptDifficulty) {
     pauseOptDifficulty.innerHTML = '';
@@ -651,7 +716,7 @@ function closeDriverDialog() {
 function syncDriverMiniPanel() {
   if (!driverMiniPanel) return;
   const active = driverMonitor.enabled;
-  driverMiniPanel.classList.toggle('hidden', !active);
+  driverMiniPanel.classList.toggle('hidden', !showTelemetryPanel || !active);
 
   const handWarn =
     driverMonitor.cameraActive &&
@@ -687,6 +752,13 @@ function syncDriverMiniPanel() {
     driverMiniStatus.textContent = driverMonitor.statusLabel;
     driverMiniStatus.classList.toggle('is-warn', hasWarn);
     driverMiniStatus.classList.toggle('is-idle', !driverMonitor.cameraActive);
+  }
+  if (driverMiniMetrics) {
+    const showMetrics = Boolean(driverMonitor.cameraActive && driverMonitor.metricsLabel);
+    driverMiniMetrics.classList.toggle('hidden', !showMetrics);
+    if (showMetrics) {
+      driverMiniMetrics.textContent = driverMonitor.metricsLabel;
+    }
   }
 
   if (btnRecenterGesture) {
@@ -857,6 +929,12 @@ function renderGarageOptions() {
     state.saveConfig({ pipView: id })
   );
 
+  if (btnGaragePath) {
+    const on = state.config.showProjectedPath !== false;
+    btnGaragePath.textContent = on ? 'ON' : 'OFF';
+    btnGaragePath.classList.toggle('active', on);
+  }
+
   renderEditionCards();
   renderAiPlaceholderGrid();
 }
@@ -927,6 +1005,10 @@ window.addEventListener('keydown', (e) => {
     input.left = true;
   } else if (code === 'ArrowRight' || code === 'KeyD') {
     input.right = true;
+  } else if (code === 'KeyT') {
+    if (isKeyMode() && driverMonitor.cameraActive && !e.repeat) toggleTelemetryView();
+  } else if (code === 'KeyC') {
+    if (isKeyMode() && !e.repeat) toggleDebugView();
   } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'Space') {
     if (state.mode === 'start' && code === 'Space') {
       e.preventDefault();
@@ -956,6 +1038,8 @@ window.addEventListener('keydown', (e) => {
     if (state.mode === 'playing') {
       safeTriggerItem();
     }
+  } else if (code === 'KeyH') {
+    if (isKeyMode() && !e.repeat) toggleProjectedPathView();
   } else if (code === 'KeyP' || code === 'Escape') {
     if (state.mode === 'playing' || state.mode === 'paused') {
       if (state.mode === 'paused') driverMonitor.lastPauseReason = null;
@@ -1081,6 +1165,15 @@ if (titleModeGroup) {
     });
   });
 }
+if (btnTitlePreview) {
+  btnTitlePreview.addEventListener('click', () => {
+    showTitlePreview = !showTitlePreview;
+    syncControlModeUI();
+  });
+}
+if (btnTitleDebug) {
+  btnTitleDebug.addEventListener('click', toggleDebugView);
+}
 if (btnPauseMute) {
   btnPauseMute.addEventListener('click', toggleMute);
 }
@@ -1133,6 +1226,18 @@ if (btnPauseCalibrate) {
       openCalibrationOverlay('pause');
     }
   });
+}
+if (btnPauseTelemetry) {
+  btnPauseTelemetry.addEventListener('click', toggleTelemetryView);
+}
+if (btnPauseDebug) {
+  btnPauseDebug.addEventListener('click', toggleDebugView);
+}
+if (btnPausePath) {
+  btnPausePath.addEventListener('click', toggleProjectedPathView);
+}
+if (btnGaragePath) {
+  btnGaragePath.addEventListener('click', toggleProjectedPathView);
 }
 document.getElementById('btn-restart').addEventListener('click', () => {
   requestContinueOrRestart();
@@ -1518,6 +1623,25 @@ function updateHUD(fpsVal) {
 
   // Driver Monitor & Hazard Warning Banner sync
   syncDriverMiniPanel();
+  if (debugOverlay) {
+    debugOverlay.classList.toggle('hidden', !showDebugView);
+    if (showDebugView && debugOverlayBody) {
+      const p = state.player;
+      const modeLabel = driverMonitor.cameraActive ? driverMonitor.controlMode.toUpperCase() : 'KEY-ONLY';
+      debugOverlayBody.textContent = [
+        `STATE   : ${state.mode.toUpperCase()}`,
+        `MODE    : ${modeLabel}`,
+        `CAM     : ${driverMonitor.cameraActive ? 'ON' : 'OFF'} (${driverMonitor.vision.status})`,
+        `FPS     : ${fpsVal} | CAM ${driverMonitor.gestureFps}`,
+        `INFER   : ${driverMonitor.lastInferenceMs.toFixed(1)} ms`,
+        `STEER   : ${p ? p.steerAngle.toFixed(2) : '0.00'} (lock=${Boolean(p && p.steerLockedStraight)})`,
+        `HANDS   : ${driverMonitor.detectedHandCount} | LOOK=${driverMonitor.isLooking}`,
+        `POS     : x=${p ? p.x.toFixed(2) : '0'} z=${p ? p.z.toFixed(1) : '0'}`,
+        `SPEED   : ${p ? Math.round(p.speed * 3.6) : 0} km/h`,
+        `NPCS    : ${Array.isArray(state.rivals) ? state.rivals.length : 0} | BBOX=${state.config.showNpcBoundingBoxes ? 'ON' : 'OFF'}`,
+      ].join('\n');
+    }
+  }
   if (driverWarningBanner) {
     const wb = driverMonitor.warningBanner;
     driverWarningBanner.classList.toggle('hidden', !wb.active);

@@ -666,7 +666,11 @@ export class Renderer3D {
     this.renderAmbientNpcs(state);
 
     // 3D Predicted Path Chevrons projecting forward (fades/softens when off-road/unpaved)
-    if (state.pathPrediction && state.pathPrediction.points.length > 1) {
+    if (
+      state.config.showProjectedPath !== false &&
+      state.pathPrediction &&
+      state.pathPrediction.points.length > 1
+    ) {
       const pred = state.pathPrediction;
       const pCol = pred.isOffRoad
         ? [0.55, 0.72, 0.9]

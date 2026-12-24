@@ -105,11 +105,18 @@
       </div>
       <div class="driver-mini-info">
         <div id="driver-mini-status" class="driver-mini-status">LIVE CAM ACTIVE</div>
+        <div id="driver-mini-metrics" class="driver-mini-metrics hidden">● (0.00x) · 0 FPS · 0.0ms</div>
         <div class="driver-mini-actions">
           <button id="btn-recenter-gesture" class="mini-action-btn hidden" type="button" title="Recenter neutral head/hand position">RECENTER</button>
           <button id="btn-switch-camera" class="mini-action-btn mini-action-cam" type="button" title="Toggle Live Webcam">CAM OFF</button>
         </div>
       </div>
+    </aside>
+
+    <!-- Compact Debug Overlay (toggled via Pause screen or C in key-only mode) -->
+    <aside id="debug-overlay" class="debug-overlay hidden" aria-label="Debug Telemetry">
+      <div class="debug-title">DEBUG VIEW</div>
+      <pre id="debug-overlay-body" class="debug-body"></pre>
     </aside>
 
     <!-- Camera-Related Warning & Error Stack (docked directly beneath the telemetry panel) -->
@@ -199,6 +206,8 @@
               <button class="chip-btn" data-title-mode="hand" type="button">✋ HAND</button>
               <button class="chip-btn" data-title-mode="head" type="button">🙂 HEAD</button>
             </div>
+            <button id="btn-title-preview" class="chip-btn active hidden" type="button">PREVIEW: ON</button>
+            <button id="btn-title-debug" class="chip-btn" type="button">DEBUG: OFF</button>
             <span id="title-mode-default" class="title-mode-note">⌨ KEY MODE (DEFAULT)</span>
           </div>
           <div id="title-video-wrap" class="title-video-wrap hidden">
@@ -209,7 +218,6 @@
         </div>
         <div class="btn-row">
           <button id="btn-start" class="primary-btn" type="button">LAUNCH RACE</button>
-          <button id="btn-open-driver-dialog" class="secondary-btn" type="button">CAMERA SETUP</button>
           <button id="btn-open-garage" class="secondary-btn" type="button">GARAGE</button>
         </div>
         <div class="hint-line">Press <kbd>SPACE</kbd> or <kbd>ENTER</kbd> to start &bull; <kbd>G</kbd> for Garage &bull; <kbd>P</kbd> to Pause</div>
@@ -302,6 +310,18 @@
             <div id="pause-row-calibrate" class="pause-setting-row hidden">
               <span class="pause-setting-k">CALIBRATE</span>
               <button id="btn-pause-calibrate" class="chip-btn" type="button">CALIBRATE</button>
+            </div>
+            <div id="pause-row-telemetry" class="pause-setting-row hidden">
+              <span class="pause-setting-k">TELEMETRY</span>
+              <button id="btn-pause-telemetry" class="chip-btn active" type="button">ON</button>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">DEBUG VIEW</span>
+              <button id="btn-pause-debug" class="chip-btn" type="button">OFF</button>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-k">CAR PATH</span>
+              <button id="btn-pause-path" class="chip-btn active" type="button">ON</button>
             </div>
           </div>
         </div>
@@ -468,6 +488,14 @@
                 <label class="garage-label">CORNER SCROLLING VIEWS SCANNER</label>
                 <div id="opt-pip" class="chip-row"></div>
                 <p class="garage-hint">Top-left Vertical &amp; top-right Horizontal views always match the host screen aspect ratio.</p>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">PROJECTED CAR PATH</label>
+                <div class="chip-row">
+                  <button id="btn-garage-path" class="chip-btn active" type="button">ON</button>
+                </div>
+                <p class="garage-hint">Shows the projected forward lane chevrons in 3D and corner views. Press <kbd>H</kbd> in Key mode to toggle.</p>
               </div>
 
               <div class="garage-group garage-group-ai-teaser">

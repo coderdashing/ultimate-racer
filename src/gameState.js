@@ -413,6 +413,7 @@ const DEFAULT_CONFIG = {
   difficulty: 'pro',
   pipView: 'standard',
   showNpcBoundingBoxes: false,
+  showProjectedPath: true,
 };
 
 function loadConfig() {
@@ -493,6 +494,12 @@ export class GameState {
     const next = !this.config.showNpcBoundingBoxes;
     this.saveConfig({ showNpcBoundingBoxes: next });
     this.showToast(next ? 'NPC BOUNDING BOXES: ON' : 'NPC BOUNDING BOXES: OFF', next ? '#39ff88' : '#00f5ff', 1.15);
+  }
+
+  toggleProjectedPath() {
+    const next = !(this.config.showProjectedPath !== false);
+    this.saveConfig({ showProjectedPath: next });
+    this.showToast(next ? 'PROJECTED PATH: ON' : 'PROJECTED PATH: OFF', next ? '#39ff88' : '#00f5ff', 1.15);
   }
 
   getPlayerColor() {

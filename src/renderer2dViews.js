@@ -130,7 +130,7 @@ export class CornerScrollingViews {
     const dashM = 10;
     const dashShift = p.z % dashM;
     const laneLines = [-0.5, 0, 0.5];
-    const pred = state.pathPrediction;
+    const pred = state.config.showProjectedPath !== false ? state.pathPrediction : null;
     const heatArr = pred ? pred.lineHeat : [0, 0, 0, 0, 0];
     const pathHiHex = pred && pred.isOffRoad ? '#88a8cc' : pred && pred.laneShift ? '#ffd43b' : '#39ff88';
 
@@ -410,7 +410,7 @@ export class CornerScrollingViews {
     const dashM = 10;
     const dashShift = p.z % dashM;
     const laneLines = [-0.5, 0, 0.5];
-    const pred = state.pathPrediction;
+    const pred = state.config.showProjectedPath !== false ? state.pathPrediction : null;
     const heatArr = pred ? pred.lineHeat : [0, 0, 0, 0, 0];
     const pathHiHex = pred && pred.isOffRoad ? '#88a8cc' : pred && pred.laneShift ? '#ffd43b' : '#39ff88';
 
