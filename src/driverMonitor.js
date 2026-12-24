@@ -1,406 +1,16 @@
-// Driver Presence, Physical Feature Enrollment, Random Bust Test Renderer,
-// Hazard Warning & 5-Second Consecutive Inattention / Auto-Pause Controller.
-// All biometric/feature vectors stay strictly local in browser memory & localStorage.
+// Driver Presence, Local Physical Feature Enrollment, Camera Gesture Controls (Hand / Head),
+// Hazard Alert Warnings, and 5s / 10s Escalation Controller.
+// All video processing stays strictly on-device in browser memory & localStorage.
+
+import { VisionTrackers } from './visionTrackers.js';
 
 const PROFILE_STORAGE_KEY = 'neon_kart_driver_profile_v1';
 
-const SKIN_TONES = [
-  ['#f5cfb6', '#d8a484', '#a87458'],
-  ['#e8b896', '#c68e68', '#966141'],
-  ['#c98c63', '#a36843', '#734429'],
-  ['#8d5738', '#6b3e24', '#482615'],
-  ['#f2d6c9', '#d2ab9b', '#9e7565'],
-  ['#d7a278', '#b27b52', '#815232'],
-];
-
-const HAIR_COLORS = [
-  '#1a1626',
-  '#3b2314',
-  '#7a4924',
-  '#d4a24c',
-  '#b8324a',
-  '#00d4e8',
-  '#b938ff',
-  '#d8e2f0',
-];
-
-const JACKET_COLORS = [
-  ['#00f5ff', '#09384a'],
-  ['#ff2bd6', '#4a0c40'],
-  ['#39ff88', '#0c4028'],
-  ['#ffd43b', '#4d3a08'],
-  ['#ff5e3a', '#4a180d'],
-  ['#9b5cff', '#2b134f'],
-];
-
-const EYE_COLORS = ['#2be4ff', '#5cff8d', '#ffbd3b', '#6d4c3d', '#3e6bb5', '#ff52c8'];
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function rand() {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function generateRandomBustSpec(seed = Math.floor(Math.random() * 1e9)) {
-  const r = mulberry32(seed);
-  const pick = (arr) => arr[Math.floor(r() * arr.length)];
-  return {
-    seed,
-    skin: pick(SKIN_TONES),
-    hairColor: pick(HAIR_COLORS),
-    jacket: pick(JACKET_COLORS),
-    eyeColor: pick(EYE_COLORS),
-    hairStyle: Math.floor(r() * 5), // 0: swept, 1: bob, 2: curly/afro, 3: mohawk, 4: cyber-helmet
-    jawWidth: 0.88 + r() * 0.24,
-    headHeight: 0.92 + r() * 0.16,
-    hasGlasses: r() < 0.42,
-    glassesStyle: r() < 0.5 ? 'visor' : 'round',
-    hasHeadset: r() < 0.45,
-    browTilt: (r() - 0.5) * 6,
-    smile: 0.3 + r() * 0.7,
-    bgHue: Math.floor(r() * 360),
-  };
-}
-
 /**
- * Renders a stylized 3D-shaded synthwave bust onto a 2D canvas.
- * Supports optional yaw/lookAway animation so the test mode can simulate looking away.
- */
-export function renderBustToCanvas(canvas, spec, opts = {}) {
-  if (!canvas || !spec) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const w = canvas.width;
-  const h = canvas.height;
-  const time = opts.time || 0;
-  const lookAway = Boolean(opts.lookAway);
-  const scanline = opts.scanline !== false;
-
-  ctx.clearRect(0, 0, w, h);
-
-  // Studio synthwave backdrop
-  const bg = ctx.createRadialGradient(w * 0.5, h * 0.4, w * 0.08, w * 0.5, h * 0.5, w * 0.72);
-  bg.addColorStop(0, `hsla(${spec.bgHue}, 65%, 24%, 1)`);
-  bg.addColorStop(0.65, '#0b0620');
-  bg.addColorStop(1, '#04020d');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  // Subtle perspective grid behind bust
-  ctx.strokeStyle = 'rgba(0, 245, 255, 0.12)';
-  ctx.lineWidth = 1;
-  for (let y = Math.floor(h * 0.62); y < h; y += 14) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
-
-  const cx = w * 0.5;
-  const cy = h * 0.45;
-  const scale = Math.min(w, h) / 220;
-  const breath = Math.sin(time * 2.2) * 1.4 * scale;
-  const gazeOffsetX = lookAway ? 26 * scale : Math.sin(time * 1.1) * 2.5 * scale;
-  const gazeOffsetY = lookAway ? 5 * scale : Math.cos(time * 0.9) * 1.2 * scale;
-
-  ctx.save();
-  ctx.translate(cx, cy + breath);
-
-  // Pedestal glow / shoulders (racing suit)
-  const [jacketAccent, jacketDark] = spec.jacket;
-  const shGrad = ctx.createLinearGradient(-72 * scale, 40 * scale, 72 * scale, 118 * scale);
-  shGrad.addColorStop(0, jacketDark);
-  shGrad.addColorStop(0.5, '#13162b');
-  shGrad.addColorStop(1, jacketDark);
-
-  ctx.fillStyle = shGrad;
-  ctx.beginPath();
-  ctx.moveTo(-78 * scale, 122 * scale);
-  ctx.quadraticCurveTo(-72 * scale, 64 * scale, -24 * scale, 52 * scale);
-  ctx.lineTo(24 * scale, 52 * scale);
-  ctx.quadraticCurveTo(72 * scale, 64 * scale, 78 * scale, 122 * scale);
-  ctx.closePath();
-  ctx.fill();
-
-  // Neon racing stripes on shoulders
-  ctx.strokeStyle = jacketAccent;
-  ctx.lineWidth = 3 * scale;
-  ctx.beginPath();
-  ctx.moveTo(-54 * scale, 118 * scale);
-  ctx.quadraticCurveTo(-48 * scale, 74 * scale, -18 * scale, 58 * scale);
-  ctx.moveTo(54 * scale, 118 * scale);
-  ctx.quadraticCurveTo(48 * scale, 74 * scale, 18 * scale, 58 * scale);
-  ctx.stroke();
-
-  // High collar
-  ctx.fillStyle = '#0c0d1f';
-  ctx.strokeStyle = jacketAccent;
-  ctx.lineWidth = 1.6 * scale;
-  ctx.beginPath();
-  ctx.moveTo(-25 * scale, 54 * scale);
-  ctx.lineTo(-16 * scale, 74 * scale);
-  ctx.lineTo(16 * scale, 74 * scale);
-  ctx.lineTo(25 * scale, 54 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Neck
-  const [skinHi, skinMid, skinShadow] = spec.skin;
-  const neckGrad = ctx.createLinearGradient(-14 * scale, 26 * scale, 14 * scale, 60 * scale);
-  neckGrad.addColorStop(0, skinMid);
-  neckGrad.addColorStop(0.5, skinHi);
-  neckGrad.addColorStop(1, skinShadow);
-  ctx.fillStyle = neckGrad;
-  ctx.beginPath();
-  ctx.roundRect(-14 * scale, 28 * scale, 28 * scale, 34 * scale, 8 * scale);
-  ctx.fill();
-
-  // Subtle neck shadow under chin
-  ctx.fillStyle = 'rgba(10, 4, 24, 0.35)';
-  ctx.beginPath();
-  ctx.ellipse(0, 38 * scale, 16 * scale, 8 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Head group (slight shift when looking away)
-  ctx.save();
-  ctx.translate(gazeOffsetX * 0.25, gazeOffsetY * 0.2);
-
-  const rx = 40 * spec.jawWidth * scale;
-  const ry = 49 * spec.headHeight * scale;
-
-  // Back hair layer (for bob / curly styles)
-  if (spec.hairStyle === 1 || spec.hairStyle === 2) {
-    ctx.fillStyle = spec.hairColor;
-    ctx.beginPath();
-    if (spec.hairStyle === 1) {
-      ctx.ellipse(0, -2 * scale, rx * 1.24, ry * 1.12, 0, 0, Math.PI * 2);
-    } else {
-      ctx.arc(0, -14 * scale, rx * 1.38, 0, Math.PI * 2);
-    }
-    ctx.fill();
-  }
-
-  // Ears
-  ctx.fillStyle = skinMid;
-  ctx.beginPath();
-  ctx.ellipse(-rx * 0.98, -2 * scale, 7 * scale, 12 * scale, -0.1, 0, Math.PI * 2);
-  ctx.ellipse(rx * 0.98, -2 * scale, 7 * scale, 12 * scale, 0.1, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Head / face sculpted shading
-  const headGrad = ctx.createRadialGradient(-rx * 0.32, -ry * 0.3, 6 * scale, 0, 0, ry * 1.2);
-  headGrad.addColorStop(0, skinHi);
-  headGrad.addColorStop(0.62, skinMid);
-  headGrad.addColorStop(1, skinShadow);
-  ctx.fillStyle = headGrad;
-  ctx.beginPath();
-  ctx.ellipse(0, -4 * scale, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Rim light on face edge (synthwave cyan/magenta bounce)
-  ctx.strokeStyle = 'rgba(0, 245, 255, 0.38)';
-  ctx.lineWidth = 1.8 * scale;
-  ctx.beginPath();
-  ctx.arc(0, -4 * scale, rx * 0.98, Math.PI * 0.7, Math.PI * 1.35);
-  ctx.stroke();
-
-  // Facial features (shifted by gazeOffsetX to simulate turning head/looking away)
-  const fx = gazeOffsetX * 0.55;
-  const fy = gazeOffsetY * 0.5;
-  const eyeY = -10 * scale + fy;
-  const eyeSpacing = 16 * scale;
-
-  // Eyebrows
-  ctx.strokeStyle = spec.hairColor;
-  ctx.lineWidth = 3.2 * scale;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(fx - eyeSpacing - 9 * scale, eyeY - 10 * scale - spec.browTilt * 0.3 * scale);
-  ctx.lineTo(fx - eyeSpacing + 7 * scale, eyeY - 12 * scale + spec.browTilt * 0.3 * scale);
-  ctx.moveTo(fx + eyeSpacing - 7 * scale, eyeY - 12 * scale + spec.browTilt * 0.3 * scale);
-  ctx.lineTo(fx + eyeSpacing + 9 * scale, eyeY - 10 * scale - spec.browTilt * 0.3 * scale);
-  ctx.stroke();
-
-  // Eyes (sclera + iris + pupil)
-  const eyeScaleX = lookAway ? 0.65 : 1;
-  for (const side of [-1, 1]) {
-    const ex = fx + side * eyeSpacing;
-    ctx.fillStyle = '#f5f8ff';
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY, 8 * scale * eyeScaleX, 4.8 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = spec.eyeColor;
-    ctx.beginPath();
-    ctx.arc(ex + (lookAway ? 3.5 * scale : 0), eyeY, 3.6 * scale, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#080614';
-    ctx.beginPath();
-    ctx.arc(ex + (lookAway ? 4.2 * scale : 0), eyeY, 1.8 * scale, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Catchlight
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(ex - 1 * scale, eyeY - 1.2 * scale, 0.9 * scale, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Nose
-  ctx.strokeStyle = skinShadow;
-  ctx.lineWidth = 2 * scale;
-  ctx.beginPath();
-  ctx.moveTo(fx, eyeY + 3 * scale);
-  ctx.lineTo(fx + (lookAway ? 4 * scale : -1.5 * scale), eyeY + 18 * scale);
-  ctx.lineTo(fx + 3 * scale, eyeY + 20 * scale);
-  ctx.stroke();
-
-  // Mouth
-  ctx.strokeStyle = '#7c3642';
-  ctx.lineWidth = 2.4 * scale;
-  ctx.beginPath();
-  ctx.moveTo(fx - 12 * scale, eyeY + 30 * scale);
-  ctx.quadraticCurveTo(fx, eyeY + (30 + spec.smile * 7) * scale, fx + 12 * scale, eyeY + 30 * scale);
-  ctx.stroke();
-
-  // Optional Cyber Glasses / Visor
-  if (spec.hasGlasses) {
-    if (spec.glassesStyle === 'visor') {
-      const vGrad = ctx.createLinearGradient(fx - 32 * scale, eyeY - 8 * scale, fx + 32 * scale, eyeY + 8 * scale);
-      vGrad.addColorStop(0, 'rgba(0, 245, 255, 0.42)');
-      vGrad.addColorStop(0.5, 'rgba(255, 43, 214, 0.35)');
-      vGrad.addColorStop(1, 'rgba(0, 245, 255, 0.42)');
-      ctx.fillStyle = vGrad;
-      ctx.strokeStyle = jacketAccent;
-      ctx.lineWidth = 2 * scale;
-      ctx.beginPath();
-      ctx.roundRect(fx - 30 * scale, eyeY - 8 * scale, 60 * scale, 16 * scale, 6 * scale);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = jacketAccent;
-      ctx.lineWidth = 2 * scale;
-      ctx.fillStyle = 'rgba(0, 245, 255, 0.14)';
-      ctx.beginPath();
-      ctx.arc(fx - eyeSpacing, eyeY, 11 * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(fx + eyeSpacing, eyeY, 11 * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(fx - eyeSpacing + 11 * scale, eyeY);
-      ctx.lineTo(fx + eyeSpacing - 11 * scale, eyeY);
-      ctx.stroke();
-    }
-  }
-
-  // Front Hair / Helmet
-  ctx.fillStyle = spec.hairColor;
-  if (spec.hairStyle === 0) {
-    // Swept style
-    ctx.beginPath();
-    ctx.moveTo(-rx * 1.02, -14 * scale);
-    ctx.quadraticCurveTo(-rx * 0.9, -ry * 1.18, 0, -ry * 1.12);
-    ctx.quadraticCurveTo(rx * 1.02, -ry * 1.14, rx * 1.02, -12 * scale);
-    ctx.quadraticCurveTo(rx * 0.35, -36 * scale, -rx * 0.98, -24 * scale);
-    ctx.closePath();
-    ctx.fill();
-  } else if (spec.hairStyle === 1) {
-    // Sleek bob bangs
-    ctx.beginPath();
-    ctx.moveTo(-rx * 1.06, -6 * scale);
-    ctx.quadraticCurveTo(-rx * 0.8, -ry * 1.18, 0, -ry * 1.14);
-    ctx.quadraticCurveTo(rx * 0.9, -ry * 1.18, rx * 1.06, -6 * scale);
-    ctx.quadraticCurveTo(0, -34 * scale, -rx * 1.06, -6 * scale);
-    ctx.fill();
-  } else if (spec.hairStyle === 2) {
-    // Curly crown
-    for (let i = -3; i <= 3; i++) {
-      ctx.beginPath();
-      ctx.arc(i * 12 * scale, -ry * 0.85 + Math.abs(i) * 4 * scale, 14 * scale, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (spec.hairStyle === 3) {
-    // Neon Mohawk
-    ctx.beginPath();
-    ctx.moveTo(-12 * scale, -ry * 0.82);
-    ctx.lineTo(-16 * scale, -ry * 1.38);
-    ctx.lineTo(0, -ry * 1.48);
-    ctx.lineTo(16 * scale, -ry * 1.36);
-    ctx.lineTo(12 * scale, -ry * 0.82);
-    ctx.closePath();
-    ctx.fill();
-  } else {
-    // Open-face racing helmet
-    ctx.fillStyle = jacketDark;
-    ctx.strokeStyle = jacketAccent;
-    ctx.lineWidth = 2.4 * scale;
-    ctx.beginPath();
-    ctx.arc(0, -10 * scale, rx * 1.12, Math.PI * 1.02, Math.PI * 1.98);
-    ctx.quadraticCurveTo(rx * 1.05, -24 * scale, 0, -34 * scale);
-    ctx.quadraticCurveTo(-rx * 1.05, -24 * scale, -rx * 1.12, -10 * scale);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Optional Racing Headset
-  if (spec.hasHeadset) {
-    ctx.fillStyle = '#14182b';
-    ctx.strokeStyle = jacketAccent;
-    ctx.lineWidth = 1.6 * scale;
-    ctx.beginPath();
-    ctx.roundRect(-rx * 1.12, -14 * scale, 9 * scale, 22 * scale, 4 * scale);
-    ctx.roundRect(rx * 1.03, -14 * scale, 9 * scale, 22 * scale, 4 * scale);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  ctx.restore(); // end head group
-  ctx.restore(); // end bust transform
-
-  // Biometric target reticle & scanline overlay
-  if (scanline) {
-    const sy = ((time * 55) % (h + 24)) - 12;
-    const scanGrad = ctx.createLinearGradient(0, sy - 10, 0, sy + 10);
-    scanGrad.addColorStop(0, 'rgba(0, 245, 255, 0)');
-    scanGrad.addColorStop(0.5, lookAway ? 'rgba(255, 51, 85, 0.45)' : 'rgba(0, 245, 255, 0.4)');
-    scanGrad.addColorStop(1, 'rgba(0, 245, 255, 0)');
-    ctx.fillStyle = scanGrad;
-    ctx.fillRect(0, sy - 10, w, 20);
-
-    // Corner face-tracking brackets
-    const bCol = lookAway ? '#ff3355' : '#39ff88';
-    ctx.strokeStyle = bCol;
-    ctx.lineWidth = 2;
-    const bx = w * 0.22;
-    const by = h * 0.14;
-    const bw = w * 0.56;
-    const bh = h * 0.62;
-    const arm = 14;
-    ctx.beginPath();
-    ctx.moveTo(bx, by + arm); ctx.lineTo(bx, by); ctx.lineTo(bx + arm, by);
-    ctx.moveTo(bx + bw - arm, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + arm);
-    ctx.moveTo(bx, by + bh - arm); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + arm, by + bh);
-    ctx.moveTo(bx + bw - arm, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - arm);
-    ctx.stroke();
-  }
-}
-
-/**
- * Extracts a compact, local-only physical feature signature from a Canvas or Video frame:
- * - 8x8 normalized luminance grid (64 floats)
+ * Extracts a compact, local-only physical feature signature from a <video> frame:
+ * - 8x8 zero-mean unit-norm luminance grid (64 floats)
  * - 4x4 normalized RGB zone means (48 floats)
- * - eyeBandContrast & centerEnergy for facing/presence estimation
+ * - lumNorm for signal presence check
  */
 export function extractPhysicalFeatures(source, scratchCanvas) {
   const canvas = scratchCanvas || document.createElement('canvas');
@@ -413,17 +23,16 @@ export function extractPhysicalFeatures(source, scratchCanvas) {
   const sh = source.videoHeight || source.height || 0;
   if (sw < 8 || sh < 8) return null;
 
-  // Use a wide crop calibrated for modern desktop/laptop cameras so users facing
-  // anywhere around the screen (up to ~1 monitor diagonal away) remain framed.
-  const cropW = Math.min(sw, sh * 1.15);
-  const cropH = sh;
+  // Upper-center head/face zone so static room background does not mask turning away
+  const cropW = Math.min(sw, sh * 0.82);
+  const cropH = sh * 0.72;
   const sx = (sw - cropW) * 0.5;
-  const sy = 0;
+  const sy = sh * 0.08;
   ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, 16, 16);
 
   const img = ctx.getImageData(0, 0, 16, 16).data;
 
-  // 8x8 luminance grid (2x2 blocks)
+  // 8x8 max-SNR luminance grid (2x2 blocks) — preserves contrast under pure red/blue/green/violet/IR light
   const lumGrid = new Array(64);
   let lumMean = 0;
   for (let by = 0; by < 8; by++) {
@@ -432,7 +41,11 @@ export function extractPhysicalFeatures(source, scratchCanvas) {
       for (let dy = 0; dy < 2; dy++) {
         for (let dx = 0; dx < 2; dx++) {
           const i = ((by * 2 + dy) * 16 + (bx * 2 + dx)) * 4;
-          sum += img[i] * 0.299 + img[i + 1] * 0.587 + img[i + 2] * 0.114;
+          const r = img[i];
+          const g = img[i + 1];
+          const b = img[i + 2];
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          sum += Math.max(r, g, b) * 0.35 + luma * 0.65;
         }
       }
       const val = sum / (4 * 255);
@@ -442,7 +55,6 @@ export function extractPhysicalFeatures(source, scratchCanvas) {
   }
   lumMean /= 64;
 
-  // Zero-mean unit-norm luminance vector
   let lumNormSq = 0;
   for (let i = 0; i < 64; i++) {
     lumGrid[i] -= lumMean;
@@ -451,7 +63,7 @@ export function extractPhysicalFeatures(source, scratchCanvas) {
   const lumNorm = Math.sqrt(lumNormSq) || 1;
   for (let i = 0; i < 64; i++) lumGrid[i] = Number((lumGrid[i] / lumNorm).toFixed(4));
 
-  // 4x4 RGB zone averages
+  // 4x4 chromaticity-normalized RGB zone averages (each channel normalized by its patch mean)
   const rgbZones = new Array(48);
   let idx = 0;
   for (let zy = 0; zy < 4; zy++) {
@@ -465,21 +77,10 @@ export function extractPhysicalFeatures(source, scratchCanvas) {
           b += img[i + 2];
         }
       }
-      rgbZones[idx++] = Number((r / (16 * 255)).toFixed(4));
-      rgbZones[idx++] = Number((g / (16 * 255)).toFixed(4));
-      rgbZones[idx++] = Number((b / (16 * 255)).toFixed(4));
-    }
-  }
-
-  // Horizontal symmetry & eye-band contrast (rows 2..4 of 8x8 grid)
-  let symDiff = 0;
-  let eyeContrast = 0;
-  for (let y = 2; y <= 4; y++) {
-    for (let x = 0; x < 4; x++) {
-      symDiff += Math.abs(lumGrid[y * 8 + x] - lumGrid[y * 8 + (7 - x)]);
-    }
-    for (let x = 1; x < 7; x++) {
-      eyeContrast += Math.abs(lumGrid[y * 8 + x] - lumGrid[y * 8 + x - 1]);
+      const patchMean = Math.max(1, (r + g + b) / 3);
+      rgbZones[idx++] = Number(Math.min(1, (r / patchMean) * 0.5).toFixed(4));
+      rgbZones[idx++] = Number(Math.min(1, (g / patchMean) * 0.5).toFixed(4));
+      rgbZones[idx++] = Number(Math.min(1, (b / patchMean) * 0.5).toFixed(4));
     }
   }
 
@@ -487,8 +88,6 @@ export function extractPhysicalFeatures(source, scratchCanvas) {
     lumGrid,
     rgbZones,
     lumNorm: Number(lumNorm.toFixed(4)),
-    symmetry: Number(Math.max(0, 1 - symDiff / 2.2).toFixed(3)),
-    eyeContrast: Number(eyeContrast.toFixed(3)),
   };
 }
 
@@ -499,48 +98,576 @@ export function comparePhysicalFeatures(profileA, profileB) {
   for (let i = 0; i < 64; i++) {
     dot += profileA.lumGrid[i] * profileB.lumGrid[i];
   }
-  const lumSim = Math.max(0, (dot + 1) * 0.5); // 0..1
+  const lumSim = Math.max(0, Math.min(1, dot));
 
   let rgbDist = 0;
   for (let i = 0; i < 48; i++) {
     rgbDist += Math.abs(profileA.rgbZones[i] - profileB.rgbZones[i]);
   }
-  const rgbSim = Math.max(0, 1 - (rgbDist / 48) * 1.9);
+  const rgbSim = Math.max(0, 1 - (rgbDist / 48) * 3.0);
 
-  return Math.max(0, Math.min(1, lumSim * 0.68 + rgbSim * 0.32));
+  // Heavily favor spectrum-invariant luminance structure over lighting color
+  return Math.max(0, Math.min(1, lumSim * 0.88 + rgbSim * 0.12));
+}
+
+/**
+ * Samples the user's actual head/face color (center-upper) and background corner color
+ * from the current frame so head tracking works under any lighting or monitor glow.
+ */
+function sampleFaceAndBgColors(data, gw, gh) {
+  let fr = 0, fg = 0, fb = 0, fc = 0;
+  let br = 0, bg = 0, bb = 0, bc = 0;
+  for (let y = 0; y < gh; y++) {
+    const ny = y / (gh - 1);
+    for (let x = 0; x < gw; x++) {
+      const nx = x / (gw - 1);
+      const i = (y * gw + x) * 4;
+      if (nx >= 0.36 && nx <= 0.64 && ny >= 0.18 && ny <= 0.50) {
+        fr += data[i]; fg += data[i + 1]; fb += data[i + 2]; fc++;
+      } else if ((nx <= 0.14 || nx >= 0.86) && ny <= 0.36) {
+        br += data[i]; bg += data[i + 1]; bb += data[i + 2]; bc++;
+      }
+    }
+  }
+  return {
+    faceRgb: fc > 0 ? [fr / fc, fg / fc, fb / fc] : null,
+    bgRgb: bc > 0 ? [br / bc, bg / bc, bb / bc] : null,
+  };
+}
+
+/**
+ * Hybrid adaptive color + foreground + motion tracker on a mirrored 48x36 frame:
+ * - Head tracking uses enrolled face color + background separation + skin + motion
+ *   so it works reliably under neon monitor glow, dim rooms, and any skin tone.
+ * - Hand tracking distinguishes horizontal handlebar motion (vertical axis) from
+ *   steering-wheel rotation (column axis 0°-45° from horizontal).
+ */
+function analyzeGestureFrame(videoEl, gestureCanvas, prevLuma, colorRef = null) {
+  const gw = 48;
+  const gh = 36;
+  gestureCanvas.width = gw;
+  gestureCanvas.height = gh;
+  const ctx = gestureCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+
+  const sw = videoEl.videoWidth || 0;
+  const sh = videoEl.videoHeight || 0;
+  if (sw < 8 || sh < 8) return null;
+
+  // Mirror horizontally so moving your head/hands left moves left on screen
+  ctx.save();
+  ctx.translate(gw, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(videoEl, 0, 0, sw, sh, 0, 0, gw, gh);
+  ctx.restore();
+
+  const data = ctx.getImageData(0, 0, gw, gh).data;
+  const totalPixels = gw * gh;
+  const nextLuma = new Uint8Array(totalPixels);
+  const sampledColors = colorRef ? colorRef : sampleFaceAndBgColors(data, gw, gh);
+  const faceRgb = sampledColors.faceRgb;
+  const bgRgb = sampledColors.bgRgb;
+
+  let headSumX = 0;
+  let headSumY = 0;
+  let headWeight = 0;
+  let headLeftLuma = 0;
+  let headRightLuma = 0;
+  let headLeftCount = 0;
+  let headRightCount = 0;
+  let torsoPresence = 0;
+  let eyeBandMotion = 0;
+  let eyeBandPixels = 0;
+
+  // Left & right hand zones (covers both steering-wheel tilt and horizontal handlebar rotation)
+  let leftSumX = 0;
+  let leftSumY = 0;
+  let leftWeight = 0;
+  let rightSumX = 0;
+  let rightSumY = 0;
+  let rightWeight = 0;
+  let leftUpperCount = 0;
+  let rightUpperCount = 0;
+  let lowerPushCount = 0;
+
+  const bgIntensity = bgRgb
+    ? Math.max(bgRgb[0], bgRgb[1], bgRgb[2]) * 0.4 +
+      (0.299 * bgRgb[0] + 0.587 * bgRgb[1] + 0.114 * bgRgb[2]) * 0.6
+    : null;
+
+  for (let y = 0; y < gh; y++) {
+    const ny = y / (gh - 1);
+    for (let x = 0; x < gw; x++) {
+      const nx = x / (gw - 1);
+      const pIdx = y * gw + x;
+      const i = pIdx * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      // Max-channel + luminance intensity works evenly across red/green/blue/violet/IR monochrome light
+      const intensity = Math.max(r, g, b) * 0.4 + luma * 0.6;
+      nextLuma[pIdx] = intensity;
+
+      const motion = prevLuma ? Math.abs(intensity - prevLuma[pIdx]) : 0;
+      const hasMotion = motion > 12;
+
+      // Local spatial edge energy (spectrum-independent structure signal)
+      let edgeEnergy = 0;
+      if (x > 0) {
+        edgeEnergy += Math.abs(intensity - nextLuma[pIdx - 1]);
+      }
+      if (y > 0) {
+        edgeEnergy += Math.abs(intensity - nextLuma[pIdx - gw]);
+      }
+      const hasEdge = edgeEnergy > 24;
+
+      // Broad YCbCr skin detector (optional boost, never a prerequisite)
+      const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+      const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+      const isSkin = intensity > 28 && cb >= 70 && cb <= 138 && cr >= 125 && cr <= 185;
+
+      // Adaptive face-color match & spectrum-invariant background separation
+      let matchesFace = false;
+      if (faceRgb) {
+        const dFace = Math.abs(r - faceRgb[0]) + Math.abs(g - faceRgb[1]) + Math.abs(b - faceRgb[2]);
+        matchesFace = dFace < 95;
+      }
+      let isForeground = false;
+      if (bgRgb) {
+        const dBgRgb = Math.abs(r - bgRgb[0]) + Math.abs(g - bgRgb[1]) + Math.abs(b - bgRgb[2]);
+        const dBgInt = bgIntensity !== null ? Math.abs(intensity - bgIntensity) : 0;
+        isForeground = dBgRgb > 54 || dBgInt > 24;
+      }
+
+      if (nx >= 0.10 && nx <= 0.90 && ny >= 0.02 && ny <= 0.78) {
+        const headW =
+          (isForeground ? 1.5 : 0) +
+          (hasEdge ? 0.95 : 0) +
+          (hasMotion ? 1.1 : 0) +
+          (matchesFace ? 1.1 : 0) +
+          (isSkin ? 0.65 : 0);
+        if (headW >= 1.1) {
+          headSumX += nx * headW;
+          headSumY += ny * headW;
+          headWeight += headW;
+        }
+      }
+
+      // Upper-center intensity balance for in-place head turns (works at any angle/clothes/spectrum)
+      if (nx >= 0.22 && nx <= 0.78 && ny >= 0.08 && ny <= 0.64) {
+        if (nx < 0.5) {
+          headLeftLuma += intensity;
+          headLeftCount += 1;
+        } else {
+          headRightLuma += intensity;
+          headRightCount += 1;
+        }
+      }
+      // Eye-band rapid motion check (detects fast darting eye movements while head is steady)
+      if (nx >= 0.30 && nx <= 0.70 && ny >= 0.20 && ny <= 0.40) {
+        eyeBandMotion += motion;
+        eyeBandPixels += 1;
+      }
+      // Typical clothes / torso foreground contrast in lower-center
+      if (nx >= 0.20 && nx <= 0.80 && ny >= 0.55 && ny <= 0.96 && (isForeground || hasEdge || hasMotion || intensity > 26)) {
+        torsoPresence += 1;
+      }
+
+      // Spectrum-invariant hand weight: background diff + edge energy + motion (+ optional color/skin boost)
+      const handW =
+        (isForeground ? 1.15 : 0) +
+        (hasEdge ? 0.75 : 0) +
+        (hasMotion ? 1.5 : 0) +
+        (matchesFace ? 0.45 : 0) +
+        (isSkin ? 0.4 : 0);
+      if (handW <= 0 || ny < 0.12) continue;
+
+      if (nx < 0.48) {
+        leftSumX += nx * handW;
+        leftSumY += ny * handW;
+        leftWeight += handW;
+        if (ny < 0.36) leftUpperCount += handW;
+      } else if (nx > 0.52) {
+        rightSumX += nx * handW;
+        rightSumY += ny * handW;
+        rightWeight += handW;
+        if (ny < 0.36) rightUpperCount += handW;
+      }
+
+      if (ny > 0.72) {
+        lowerPushCount += handW;
+      }
+    }
+  }
+
+  const leftAvgLuma = headLeftCount > 0 ? headLeftLuma / headLeftCount : 0;
+  const rightAvgLuma = headRightCount > 0 ? headRightLuma / headRightCount : 0;
+  const headTurnBias = (rightAvgLuma - leftAvgLuma) / 255;
+  const eyeBandFlux = eyeBandPixels > 0 ? eyeBandMotion / (eyeBandPixels * 255) : 0;
+
+  return {
+    nextLuma,
+    sampledColors,
+    headX: headWeight > 6 ? headSumX / headWeight : null,
+    headY: headWeight > 6 ? headSumY / headWeight : null,
+    headArea: headWeight / (totalPixels * 2.0),
+    headTurnBias,
+    eyeBandFlux,
+    humanDetected: headWeight >= 14 || (headWeight >= 6 && torsoPresence >= 35),
+    leftX: leftWeight > 6 ? leftSumX / leftWeight : null,
+    leftY: leftWeight > 6 ? leftSumY / leftWeight : null,
+    rightX: rightWeight > 6 ? rightSumX / rightWeight : null,
+    rightY: rightWeight > 6 ? rightSumY / rightWeight : null,
+    leftWeight,
+    rightWeight,
+    bothHandsUp: leftUpperCount >= 9 && rightUpperCount >= 9,
+    handsPushedDown:
+      lowerPushCount >= 22 &&
+      leftWeight > 6 &&
+      rightWeight > 6 &&
+      leftSumY / leftWeight > 0.62 &&
+      rightSumY / rightWeight > 0.62,
+  };
+}
+
+/**
+ * Renders a 5-second looping example animation at the live display frame rate
+ * showing either HAND (wheel/handlebar) or HEAD gesture cues.
+ */
+export function renderGestureDemo(canvas, mode, timeSec, fps = 60) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  const t = ((timeSec % 5.0) + 5.0) % 5.0; // 5-second loop
+  const cx = w * 0.5;
+  const cy = h * 0.52;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Dark synthwave stage
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#09041d');
+  bg.addColorStop(1, '#04020d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = 'rgba(0, 245, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(1, 1, w - 2, h - 2);
+
+  let label = '';
+  let accent = '#00f5ff';
+
+  if (mode === 'hand') {
+    let angle = 0;
+    let yOff = 0;
+    let pushL = 0;
+    let pushR = 0;
+    if (t < 1.4) {
+      const p = Math.sin((t / 1.4) * Math.PI);
+      angle = -0.55 * p;
+      pushR = 5 * p;
+      label = 'ROTATE / PUSH LEFT → STEER LEFT';
+      accent = '#00f5ff';
+    } else if (t < 2.8) {
+      const p = Math.sin(((t - 1.4) / 1.4) * Math.PI);
+      angle = 0.55 * p;
+      pushL = 5 * p;
+      label = 'ROTATE / PUSH RIGHT → STEER RIGHT';
+      accent = '#00f5ff';
+    } else if (t < 3.9) {
+      const p = Math.sin(((t - 2.8) / 1.1) * Math.PI);
+      yOff = -28 * p;
+      label = 'BOTH HANDS UP → ⚡ POWER-UP';
+      accent = '#ffd43b';
+    } else {
+      const p = Math.sin(((t - 3.9) / 1.1) * Math.PI);
+      yOff = 24 * p;
+      label = 'PUSH HANDS DOWN → ⏸ PAUSE';
+      accent = '#ff2bd6';
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy + yOff);
+    ctx.rotate(angle);
+
+    // Steering wheel / handlebar axis ring + bar
+    ctx.strokeStyle = 'rgba(0, 245, 255, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 32, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-42, 0);
+    ctx.lineTo(42, 0);
+    ctx.stroke();
+
+    // Left & Right hands (gripping wheel or handlebar)
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(-40, 0, 9 + pushL * 0.4, 0, Math.PI * 2);
+    ctx.arc(40, 0, 9 + pushR * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    // HEAD mode 5-second cycle
+    let headDx = 0;
+    let headDy = 0;
+    let headScale = 1.0;
+    let gazeX = 0;
+
+    if (t < 1.15) {
+      const p = Math.sin((t / 1.15) * Math.PI);
+      headDx = -16 * p;
+      gazeX = -6 * p;
+      label = 'TURN HEAD LEFT → STEER LEFT';
+      accent = '#00f5ff';
+    } else if (t < 2.3) {
+      const p = Math.sin(((t - 1.15) / 1.15) * Math.PI);
+      headDx = 16 * p;
+      gazeX = 6 * p;
+      label = 'TURN HEAD RIGHT → STEER RIGHT';
+      accent = '#00f5ff';
+    } else if (t < 3.2) {
+      const p = Math.sin(((t - 2.3) / 0.9) * Math.PI);
+      headDy = -16 * p;
+      label = 'CHIN / HEAD UP → ⚡ POWER-UP';
+      accent = '#ffd43b';
+    } else if (t < 4.1) {
+      const p = Math.sin(((t - 3.2) / 0.9) * Math.PI);
+      headScale = 1.0 - 0.28 * p;
+      label = 'LEAN HEAD BACK → ⏸ PAUSE';
+      accent = '#ff2bd6';
+    } else {
+      const p = Math.sin(((t - 4.1) / 0.9) * Math.PI);
+      headDy = 16 * p;
+      label = 'NOD HEAD DOWN → ☐ TOGGLE BOXES';
+      accent = '#39ff88';
+    }
+
+    ctx.save();
+    ctx.translate(cx + headDx, cy + headDy);
+    ctx.scale(headScale, headScale);
+
+    // Stylized head & shoulders silhouette
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.5;
+    ctx.fillStyle = 'rgba(0, 245, 255, 0.12)';
+    ctx.beginPath();
+    ctx.ellipse(0, -2, 22, 27, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Eyes showing yaw direction
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(-8 + gazeX, -5, 3, 0, Math.PI * 2);
+    ctx.arc(8 + gazeX, -5, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Chin/nose direction indicator
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(gazeX, -1);
+    ctx.lineTo(gazeX, 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Header & live FPS + 5s progress bar
+  ctx.fillStyle = accent;
+  ctx.font = '700 10px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, cx, 16);
+
+  ctx.fillStyle = 'rgba(215, 228, 255, 0.65)';
+  ctx.font = '700 9px ui-monospace, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${t.toFixed(1)}s / 5.0s`, 8, h - 10);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${fps} FPS`, w - 8, h - 10);
+
+  // 5-second progress track
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillRect(8, h - 5, w - 16, 3);
+  ctx.fillStyle = accent;
+  ctx.fillRect(8, h - 5, ((w - 16) * t) / 5.0, 3);
+}
+
+function createAxisPulse() {
+  return { phase: 'neutral', fired: false, lockTimer: 0, lockDir: null, age: 0 };
+}
+
+/**
+ * Tracks both strong peak excursions AND back-and-forth return-to-neutral pulses
+ * on a signed axis (e.g., UP -> neutral, DOWN -> neutral). After firing or returning
+ * from one direction, locks out the opposite direction briefly so returning to the
+ * starting position never triggers the opposite action.
+ */
+function stepAxisPulse(pulse, val, dt, cfg) {
+  const {
+    negEnter,
+    negPeak,
+    negReturn,
+    posEnter,
+    posPeak,
+    posReturn,
+    lockSec = 0.55,
+    maxPulseSec = 1.6,
+  } = cfg;
+
+  if (pulse.lockTimer > 0) {
+    pulse.lockTimer = Math.max(0, pulse.lockTimer - dt);
+    if (pulse.lockTimer === 0) pulse.lockDir = null;
+  }
+
+  if (pulse.phase === 'neutral') {
+    if (val <= negEnter && pulse.lockDir !== 'neg') {
+      pulse.phase = 'neg';
+      pulse.fired = false;
+      pulse.age = 0;
+      if (val <= negPeak) {
+        pulse.fired = true;
+        pulse.lockDir = 'pos';
+        pulse.lockTimer = lockSec;
+        return 'neg';
+      }
+    } else if (val >= posEnter && pulse.lockDir !== 'pos') {
+      pulse.phase = 'pos';
+      pulse.fired = false;
+      pulse.age = 0;
+      if (val >= posPeak) {
+        pulse.fired = true;
+        pulse.lockDir = 'neg';
+        pulse.lockTimer = lockSec;
+        return 'pos';
+      }
+    }
+    return null;
+  }
+
+  pulse.age += dt;
+
+  if (pulse.phase === 'neg') {
+    if (!pulse.fired && val <= negPeak) {
+      pulse.fired = true;
+      pulse.lockDir = 'pos';
+      pulse.lockTimer = lockSec;
+      return 'neg';
+    }
+    if (val >= negReturn) {
+      const shouldFire = !pulse.fired && pulse.age <= maxPulseSec;
+      pulse.phase = 'neutral';
+      pulse.fired = false;
+      pulse.age = 0;
+      pulse.lockDir = 'pos';
+      pulse.lockTimer = lockSec;
+      return shouldFire ? 'neg' : null;
+    }
+    if (pulse.age > maxPulseSec) {
+      pulse.phase = 'neutral';
+      pulse.fired = false;
+      pulse.age = 0;
+    }
+    return null;
+  }
+
+  // pulse.phase === 'pos'
+  if (!pulse.fired && val >= posPeak) {
+    pulse.fired = true;
+    pulse.lockDir = 'neg';
+    pulse.lockTimer = lockSec;
+    return 'pos';
+  }
+  if (val <= posReturn) {
+    const shouldFire = !pulse.fired && pulse.age <= maxPulseSec;
+    pulse.phase = 'neutral';
+    pulse.fired = false;
+    pulse.age = 0;
+    pulse.lockDir = 'neg';
+    pulse.lockTimer = lockSec;
+    return shouldFire ? 'pos' : null;
+  }
+  if (pulse.age > maxPulseSec) {
+    pulse.phase = 'neutral';
+    pulse.fired = false;
+    pulse.age = 0;
+  }
+  return null;
 }
 
 export class DriverMonitor {
   constructor(sound) {
     this.sound = sound;
     this.scratchCanvas = document.createElement('canvas');
+    this.gestureCanvas = document.createElement('canvas');
+    this.vision = new VisionTrackers();
+    this.lastTrackOverlay = null;
+    this.barYawDeg = 0;
 
     this.enabled = false;
-    this.mode = 'bust'; // 'bust' | 'camera'
     this.cameraActive = false;
+    this.controlMode = 'key'; // 'key' | 'hand' | 'head'
     this.stream = null;
     this.videoEl = null;
 
-    this.bustSpec = generateRandomBustSpec();
-    this.simulatedLookAway = false;
     this.storedProfile = this.loadProfile();
 
     // Live telemetry
     this.matchScore = 1.0;
     this.isLooking = true;
-    this.stoppedPlaying = false;
-    this.lastInputTime = 0;
     this.sampleAccum = 0;
+    this.lastVideoTime = -1;
+    this.gestureFps = 0;
+    this.gestureFrameCount = 0;
+    this.gestureFpsAccum = 0;
 
-    // Warning & 5-second consecutive timeout state
+    // Gesture calibration & live outputs
+    this.gestureBaseline = null;
+    this.colorRef = null;
+    this.prevGestureLuma = null;
+    this.smoothedHandSteer = 0;
+    this.smoothedHeadSteer = 0;
+    this.regripHoldTimer = 0;
+    this.hadTwoHands = false;
+    this.oneHandHoldTimer = 0;
+    this.headBackHold = 0;
+    this.handVertPulse = createAxisPulse();
+    this.headVertPulse = createAxisPulse();
+    this.headBackPulse = { active: false, hold: 0, age: 0 };
+    this.lastHumanDetected = true;
+    this.gestureSteer = { left: false, right: false, value: 0 };
+    this.gestureCooldowns = { powerup: 0, pause: 0, bbox: 0 };
+    this.lastGestureLabel = '';
+
+    // Straight-pose start calibration state
+    this.calibrating = false;
+    this.calibrationHoldSec = 0.8;
+    this.calibrationProgress = 0;
+    this.calibrationIsStraight = false;
+    this.calibrationStatus = '';
+    this.calibrationSamples = [];
+    this.calibratedMode = null;
+
+    // Warning & 5s / 10s timeout state
     this.unresponsiveTimer = 0;
-    this.consecutiveTimeouts = 0; // 1 => camera turned off (5s); 2 => post-10s collision check -> pause or gameover
+    this.consecutiveTimeouts = 0; // 1 => camera off & revert to key; 2 => post-10s check -> pause or gameover
     this.postTenSecActive = false;
     this.postTenSecTimer = 0;
     this.tenSecCollisionBaseline = -1;
     this.warningBanner = { active: false, text: '', severity: 'warn', hazard: null };
+    this.cameraNotice = { text: '', timer: 0 };
     this.lastBeepTime = -10;
-    this.statusLabel = 'STANDBY';
+    this.statusLabel = 'CAM OFF';
     this.lastPauseReason = null;
     this.lastRoundEndReason = null;
   }
@@ -554,12 +681,11 @@ export class DriverMonitor {
     }
   }
 
-  saveProfile(features, source) {
+  saveProfile(features) {
     const profile = {
       version: 1,
-      source,
+      source: 'camera',
       enrolledAt: new Date().toISOString(),
-      bustSeed: source === 'bust' ? this.bustSpec.seed : null,
       features,
     };
     this.storedProfile = profile;
@@ -571,70 +697,464 @@ export class DriverMonitor {
     return profile;
   }
 
-  randomizeBust() {
-    this.bustSpec = generateRandomBustSpec();
-    return this.bustSpec;
+  recenterBaseline() {
+    this.gestureBaseline = null;
+    this.smoothedHandSteer = 0;
+    this.smoothedHeadSteer = 0;
+    this.headBackHold = 0;
+    this.handVertPulse = createAxisPulse();
+    this.headVertPulse = createAxisPulse();
+    this.headBackPulse = { active: false, hold: 0, age: 0 };
+    this.regripHoldTimer = 0;
+    this.hadTwoHands = false;
+    this.oneHandHoldTimer = 0;
+    this.barYawDeg = 0;
+    this.lastGestureLabel = '';
+    this.lastTrackOverlay = null;
+    this.gestureSteer.left = false;
+    this.gestureSteer.right = false;
+    this.gestureSteer.value = 0;
+  }
+
+  needsCalibration() {
+    return this.cameraActive && (this.controlMode === 'hand' || this.controlMode === 'head');
+  }
+
+  beginCalibration() {
+    this.calibrating = true;
+    this.calibrationProgress = 0;
+    this.calibrationIsStraight = false;
+    this.calibrationSamples = [];
+    this.calibrationStatus =
+      this.controlMode === 'hand'
+        ? 'Show both hands level & straight ahead'
+        : 'Look straight ahead with your head level';
+    this.smoothedHandSteer = 0;
+    this.smoothedHeadSteer = 0;
+    this.gestureSteer.left = false;
+    this.gestureSteer.right = false;
+    this.gestureSteer.value = 0;
+  }
+
+  cancelCalibration() {
+    this.calibrating = false;
+    this.calibrationProgress = 0;
+    this.calibrationIsStraight = false;
+    this.calibrationSamples = [];
+    this.calibrationStatus = '';
   }
 
   /**
-   * Enroll from the currently displayed bust canvas (test mode) and enable monitoring.
+   * Evaluates whether the player's hands or head are currently straight/level,
+   * accumulates samples while straight, and locks the averaged neutral baseline
+   * after holding straight for `calibrationHoldSec`.
    */
-  enrollFromBust(bustCanvas) {
-    renderBustToCanvas(bustCanvas, this.bustSpec, { time: 0, lookAway: false, scanline: false });
-    const features = extractPhysicalFeatures(bustCanvas, this.scratchCanvas);
-    if (features) {
-      this.saveProfile(features, 'bust');
+  updateCalibration(dt) {
+    if (!this.calibrating || !this.cameraActive || this.controlMode === 'key') {
+      return { done: true, straight: true, progress: 1, status: '' };
     }
-    this.stopCamera();
-    this.mode = 'bust';
-    this.enabled = true;
-    this.cameraActive = true; // virtual test feed active
-    this.simulatedLookAway = false;
-    this.isLooking = true;
-    this.matchScore = 1.0;
-    this.unresponsiveTimer = 0;
-    this.consecutiveTimeouts = 0;
-    this.lastPauseReason = null;
-    this.statusLabel = 'TEST BUST ACTIVE';
-    return this.storedProfile;
+    if (!this.videoEl || this.videoEl.readyState < 2) {
+      this.calibrationIsStraight = false;
+      this.calibrationStatus = 'Waiting for camera feed...';
+      return { done: false, straight: false, progress: this.calibrationProgress, status: this.calibrationStatus };
+    }
+
+    const clampedDt = Math.min(Math.max(dt || 0.016, 0.001), 0.08);
+    let straight = false;
+    let status = '';
+    let sample = null;
+
+    if (this.vision.status === 'ready') {
+      const nowMs = performance.now();
+
+      if (this.controlMode === 'hand') {
+        const res = this.vision.detectHands(this.videoEl, nowMs);
+        const left = res && res.left;
+        const right = res && res.right;
+        this.lastTrackOverlay = {
+          kind: 'hand',
+          left: left || null,
+          right: right || null,
+          modeLabel: 'CALIB',
+          steer: 0,
+        };
+
+        if (!left && !right) {
+          status = 'Show both hands in the camera view';
+        } else if (!left || !right) {
+          status = 'Show both hands — only 1 hand detected';
+        } else {
+          const rawSpanX = right.mx - left.mx;
+          const dy = right.my - left.my;
+          const barDepth = (left.palmSpan - right.palmSpan) / Math.max(0.04, left.palmSpan + right.palmSpan);
+          const zDiff = right.mz - left.mz;
+          const wheelAngle = Math.atan2(dy, Math.max(0.06, rawSpanX));
+          const angleDeg = (wheelAngle * 180) / Math.PI;
+          const absAngleDeg = Math.abs(angleDeg);
+
+          if (rawSpanX < 0.14) {
+            status = 'Spread both hands slightly wider';
+          } else if (absAngleDeg > 12) {
+            status =
+              dy > 0
+                ? 'Level your hands (raise right hand slightly)'
+                : 'Level your hands (raise left hand slightly)';
+          } else if (Math.abs(barDepth) > 0.18 || Math.abs(zDiff) > 0.14) {
+            status = 'Hold both hands at the same distance';
+          } else {
+            straight = true;
+            status = 'Hands straight! Hold steady...';
+            sample = {
+              kind: 'mlHand',
+              spanX: Math.max(0.14, rawSpanX),
+              dy,
+              wheelAngle,
+              barDepth,
+              zDiff,
+              midX: (left.mx + right.mx) * 0.5,
+              avgY: (left.my + right.my) * 0.5,
+            };
+          }
+        }
+      } else {
+        const face = this.vision.detectFace(this.videoEl, nowMs);
+        this.lastTrackOverlay = {
+          kind: 'head',
+          face: face && face.detected ? face : null,
+          steer: 0,
+        };
+
+        if (!face || !face.detected) {
+          status = 'Center your face in the camera view';
+        } else if (Math.abs(face.yawProxy) > 0.12) {
+          status = face.yawProxy > 0 ? 'Turn your head slightly left' : 'Turn your head slightly right';
+        } else if (Math.abs(face.rollProxy) > 0.12) {
+          status = face.rollProxy > 0 ? 'Level your head (tilt slightly left)' : 'Level your head (tilt slightly right)';
+        } else {
+          straight = true;
+          status = 'Head straight! Hold steady...';
+          sample = {
+            kind: 'mlHead',
+            yawProxy: face.yawProxy,
+            rollProxy: face.rollProxy,
+            pitchProxy: face.pitchProxy,
+            faceScale: face.faceScale,
+          };
+        }
+      }
+    } else {
+      // Pixel-heuristic fallback calibration when ML models are loading or offline
+      const snap = analyzeGestureFrame(this.videoEl, this.gestureCanvas, this.prevGestureLuma, this.colorRef);
+      if (snap) {
+        if (!this.colorRef && snap.sampledColors) this.colorRef = snap.sampledColors;
+        this.prevGestureLuma = snap.nextLuma;
+
+        if (this.controlMode === 'hand') {
+          const hasBoth = snap.leftY !== null && snap.rightY !== null;
+          this.lastTrackOverlay = {
+            kind: 'hand',
+            left: snap.leftX !== null && snap.leftY !== null ? { mx: snap.leftX, my: snap.leftY } : null,
+            right: snap.rightX !== null && snap.rightY !== null ? { mx: snap.rightX, my: snap.rightY } : null,
+            modeLabel: 'CALIB',
+            steer: 0,
+          };
+          if (!hasBoth) {
+            status = 'Show both hands in the camera view';
+          } else {
+            const dy = snap.leftY - snap.rightY;
+            const totalW = snap.leftWeight + snap.rightWeight;
+            const bal = totalW > 12 ? (snap.leftWeight - snap.rightWeight) / totalW : 0;
+            if (Math.abs(dy) > 0.1) {
+              status = 'Level your hands horizontally';
+            } else if (Math.abs(bal) > 0.3) {
+              status = 'Hold both hands evenly';
+            } else {
+              straight = true;
+              status = 'Hands straight! Hold steady...';
+              sample = {
+                kind: 'fbHand',
+                handTilt: dy,
+                handSizeBal: bal,
+                handsMidX: (snap.leftX + snap.rightX) * 0.5,
+                handAvgY: (snap.leftY + snap.rightY) * 0.5,
+              };
+            }
+          }
+        } else {
+          this.lastTrackOverlay = {
+            kind: 'head',
+            face:
+              snap.headX !== null && snap.headY !== null
+                ? { detected: true, noseX: snap.headX, noseY: snap.headY }
+                : null,
+            steer: 0,
+          };
+          if (!snap.humanDetected || snap.headX === null) {
+            status = 'Center your face in the camera view';
+          } else if (Math.abs(snap.headX - 0.5) > 0.16) {
+            status = snap.headX > 0.5 ? 'Move head slightly left' : 'Move head slightly right';
+          } else if (Math.abs(snap.headTurnBias || 0) > 0.12) {
+            status = 'Look straight at the camera';
+          } else {
+            straight = true;
+            status = 'Head straight! Hold steady...';
+            sample = {
+              kind: 'fbHead',
+              headX: snap.headX,
+              headY: snap.headY ?? 0.45,
+              headArea: Math.max(0.03, snap.headArea),
+              headTurnBias: snap.headTurnBias || 0,
+            };
+          }
+        }
+      } else {
+        status = 'Waiting for camera frame...';
+      }
+    }
+
+    this.calibrationIsStraight = straight;
+    this.calibrationStatus = status;
+
+    if (straight && sample) {
+      this.calibrationSamples.push(sample);
+      this.calibrationProgress = Math.min(1, this.calibrationProgress + clampedDt / this.calibrationHoldSec);
+    } else {
+      this.calibrationProgress = Math.max(0, this.calibrationProgress - clampedDt * 1.4);
+      if (this.calibrationProgress <= 0) {
+        this.calibrationSamples = [];
+      }
+    }
+
+    if (this.calibrationProgress >= 1 && this.calibrationSamples.length > 0) {
+      const avg = (key) => {
+        let sum = 0;
+        for (const s of this.calibrationSamples) sum += s[key] || 0;
+        return sum / this.calibrationSamples.length;
+      };
+      const kind = this.calibrationSamples[0].kind;
+      if (kind === 'mlHand') {
+        this.gestureBaseline = {
+          ...(this.gestureBaseline || {}),
+          mlHand: {
+            spanX: Math.max(0.14, avg('spanX')),
+            dy: avg('dy'),
+            wheelAngle: avg('wheelAngle'),
+            barDepth: avg('barDepth'),
+            zDiff: avg('zDiff'),
+            midX: avg('midX'),
+            avgY: avg('avgY'),
+          },
+        };
+      } else if (kind === 'mlHead') {
+        this.gestureBaseline = {
+          ...(this.gestureBaseline || {}),
+          mlHead: {
+            yawProxy: avg('yawProxy'),
+            rollProxy: avg('rollProxy'),
+            pitchProxy: avg('pitchProxy'),
+            faceScale: Math.max(0.02, avg('faceScale')),
+          },
+        };
+      } else if (kind === 'fbHand') {
+        this.gestureBaseline = {
+          ...(this.gestureBaseline || {}),
+          handTilt: avg('handTilt'),
+          handSizeBal: avg('handSizeBal'),
+          handsMidX: avg('handsMidX'),
+          handAvgY: avg('handAvgY'),
+        };
+      } else if (kind === 'fbHead') {
+        this.gestureBaseline = {
+          ...(this.gestureBaseline || {}),
+          headX: avg('headX'),
+          headY: avg('headY'),
+          headArea: Math.max(0.03, avg('headArea')),
+          headTurnBias: avg('headTurnBias'),
+        };
+      }
+
+      this.smoothedHandSteer = 0;
+      this.smoothedHeadSteer = 0;
+      this.gestureSteer.left = false;
+      this.gestureSteer.right = false;
+      this.gestureSteer.value = 0;
+      this.barYawDeg = 0;
+      this.calibratedMode = this.controlMode;
+      this.calibrating = false;
+      this.calibrationProgress = 1;
+      this.calibrationIsStraight = true;
+      this.calibrationStatus = 'Straight pose locked!';
+      this.calibrationSamples = [];
+      return { done: true, straight: true, progress: 1, status: this.calibrationStatus };
+    }
+
+    return {
+      done: false,
+      straight,
+      progress: this.calibrationProgress,
+      status: this.calibrationStatus,
+    };
+  }
+
+  setControlMode(mode) {
+    if (!this.cameraActive && mode !== 'key') {
+      this.controlMode = 'key';
+      this.recenterBaseline();
+      return 'key';
+    }
+    if (mode === 'hand' || mode === 'head' || mode === 'key') {
+      this.controlMode = mode;
+      this.recenterBaseline();
+      // Recalibrate neutral gesture baseline & face/background color reference for pixel fallback
+      if (this.cameraActive && this.videoEl && this.videoEl.readyState >= 2 && this.vision.status !== 'ready') {
+        const snap = analyzeGestureFrame(this.videoEl, this.gestureCanvas, null, null);
+        if (snap) {
+          this.colorRef = snap.sampledColors;
+          this.prevGestureLuma = snap.nextLuma;
+          const totalW = snap.leftWeight + snap.rightWeight;
+          this.gestureBaseline = {
+            headX: snap.headX ?? 0.5,
+            headY: snap.headY ?? 0.45,
+            headArea: Math.max(0.03, snap.headArea),
+            headTurnBias: snap.headTurnBias || 0,
+            handTilt: snap.leftY !== null && snap.rightY !== null ? snap.leftY - snap.rightY : 0,
+            handSizeBal: totalW > 12 ? (snap.leftWeight - snap.rightWeight) / totalW : 0,
+            handsMidX: snap.leftX !== null && snap.rightX !== null ? (snap.leftX + snap.rightX) * 0.5 : 0.5,
+          };
+        }
+      }
+    }
+    return this.controlMode;
   }
 
   /**
-   * Request webcam access, attach to video element, and optionally enroll live features.
+   * Wait until a <video> element has decoded at least one frame (readyState >= 2 && videoWidth > 0).
    */
-  async startCamera(videoEl, { enrollNow = false } = {}) {
-    this.videoEl = videoEl || this.videoEl;
+  waitForVideoFrame(videoEl, timeoutMs = 1500) {
+    if (!videoEl) return Promise.resolve(false);
+    if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        videoEl.removeEventListener('loadeddata', onReady);
+        videoEl.removeEventListener('canplay', onReady);
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      const onReady = () => {
+        if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) done(true);
+      };
+      const timer = setTimeout(() => done(videoEl.readyState >= 2 && videoEl.videoWidth > 0), timeoutMs);
+      videoEl.addEventListener('loadeddata', onReady);
+      videoEl.addEventListener('canplay', onReady);
+    });
+  }
+
+  /**
+   * Request webcam access (or reuse an already-live stream), attach to video element,
+   * and optionally enroll live features + gesture baseline once a frame is decoded.
+   */
+  async startCamera(videoEl, { enrollNow = false, reuseStream = true } = {}) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error('Camera API not supported in this browser.');
     }
-    this.stopCamera();
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } },
-      audio: false,
-    });
-    this.stream = stream;
+
+    const prevVideoEl = this.videoEl;
+    const targetVideoEl = videoEl || this.videoEl;
+
+    if (prevVideoEl && prevVideoEl !== targetVideoEl) {
+      prevVideoEl.srcObject = null;
+    }
+    this.videoEl = targetVideoEl;
+
+    const hasLiveTrack =
+      reuseStream &&
+      this.stream &&
+      this.stream.getVideoTracks().some((t) => t.readyState === 'live');
+
+    let stream = hasLiveTrack ? this.stream : null;
+    if (!stream) {
+      this.stopCamera();
+      this.videoEl = targetVideoEl;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'user',
+            width: { ideal: 320 },
+            height: { ideal: 240 },
+            frameRate: { ideal: 120, min: 30 },
+          },
+          audio: false,
+        });
+      } catch (err) {
+        if (err && err.name === 'OverconstrainedError') {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        } else {
+          throw err;
+        }
+      }
+      this.stream = stream;
+      const [track] = stream.getVideoTracks();
+      if (track && typeof track.applyConstraints === 'function') {
+        track
+          .applyConstraints({
+            advanced: [{ whiteBalanceMode: 'continuous', exposureMode: 'continuous' }],
+          })
+          .catch(() => {});
+      }
+    }
+
     if (this.videoEl) {
-      this.videoEl.srcObject = stream;
+      if (this.videoEl.srcObject !== stream) {
+        this.videoEl.srcObject = stream;
+      }
       await this.videoEl.play().catch(() => {});
     }
-    this.mode = 'camera';
+
     this.cameraActive = true;
     this.enabled = true;
+    this.isLooking = true;
     this.unresponsiveTimer = 0;
-    this.statusLabel = 'LIVE CAM ACTIVE';
+    this.consecutiveTimeouts = 0;
+    this.postTenSecActive = false;
+    this.postTenSecTimer = 0;
+    this.statusLabel = this.vision.status === 'loading' ? 'LOADING AI TRACKER...' : 'LIVE CAM ACTIVE';
+
+    // Non-blocking ML landmarker load; once ready, recalibrate neutral baseline cleanly
+    this.vision.ensureLoaded().then((ok) => {
+      if (ok && this.cameraActive) {
+        this.recenterBaseline();
+      }
+    });
 
     if (enrollNow && this.videoEl) {
-      // Wait briefly for first decoded video frame
-      await new Promise((res) => setTimeout(res, 180));
+      await this.waitForVideoFrame(this.videoEl);
       const features = extractPhysicalFeatures(this.videoEl, this.scratchCanvas);
       if (features) {
-        this.saveProfile(features, 'camera');
+        this.saveProfile(features);
+      }
+      const snap = analyzeGestureFrame(this.videoEl, this.gestureCanvas, null, null);
+      if (snap) {
+        this.colorRef = snap.sampledColors;
+        this.prevGestureLuma = snap.nextLuma;
+        const totalW = snap.leftWeight + snap.rightWeight;
+        this.gestureBaseline = {
+          headX: snap.headX ?? 0.5,
+          headY: snap.headY ?? 0.45,
+          headArea: Math.max(0.03, snap.headArea),
+          headTurnBias: snap.headTurnBias || 0,
+          handTilt: snap.leftY !== null && snap.rightY !== null ? snap.leftY - snap.rightY : 0,
+          handSizeBal: totalW > 12 ? (snap.leftWeight - snap.rightWeight) / totalW : 0,
+          handsMidX: snap.leftX !== null && snap.rightX !== null ? (snap.leftX + snap.rightX) * 0.5 : 0.5,
+        };
       }
     }
     return true;
   }
 
-  stopCamera() {
+  stopCamera({ revertToKey = true } = {}) {
     if (this.stream) {
       for (const track of this.stream.getTracks()) {
         try {
@@ -649,18 +1169,10 @@ export class DriverMonitor {
       this.videoEl.srcObject = null;
     }
     this.cameraActive = false;
-  }
-
-  notifyPlayerInput(simTime) {
-    this.lastInputTime = simTime;
-  }
-
-  setSimulatedLookAway(away) {
-    this.simulatedLookAway = Boolean(away);
-    if (!away && this.mode === 'bust' && this.cameraActive) {
-      this.isLooking = true;
-      this.unresponsiveTimer = 0;
-      this.consecutiveTimeouts = 0;
+    this.gestureSteer.left = false;
+    this.gestureSteer.right = false;
+    if (revertToKey) {
+      this.controlMode = 'key';
     }
   }
 
@@ -668,7 +1180,6 @@ export class DriverMonitor {
     const p = state.player;
     let closest = null;
 
-    // Check neon barriers ahead
     for (const b of state.barriers) {
       if (b.destroyed) continue;
       const relZ = b.z - p.z;
@@ -682,7 +1193,6 @@ export class DriverMonitor {
       }
     }
 
-    // Check rival cars ahead
     for (const r of state.rivals) {
       if (r.spunOut > 0) continue;
       const relZ = r.z - p.z;
@@ -699,62 +1209,697 @@ export class DriverMonitor {
     return closest;
   }
 
-  update(dt, state, input, miniBustCanvas) {
+  drawTrackingOverlay(canvas) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!this.cameraActive) return;
+
+    if (this.vision.status === 'loading') {
+      ctx.fillStyle = 'rgba(5, 2, 18, 0.72)';
+      ctx.fillRect(0, h - 18, w, 18);
+      ctx.fillStyle = '#00f5ff';
+      ctx.font = 'bold 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('LOADING AI TRACKER...', w * 0.5, h - 6);
+      return;
+    }
+
+    const ov = this.lastTrackOverlay;
+    if (!ov) return;
+
+    // Draw subtle straight-alignment guide when calibrating
+    if (this.calibrating) {
+      const guideColor = this.calibrationIsStraight ? '#39ff88' : 'rgba(255, 212, 59, 0.72)';
+      ctx.save();
+      ctx.strokeStyle = guideColor;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      if (ov.kind === 'hand') {
+        ctx.beginPath();
+        ctx.moveTo(w * 0.08, h * 0.5);
+        ctx.lineTo(w * 0.92, h * 0.5);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, h * 0.12);
+        ctx.lineTo(w * 0.5, h * 0.88);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(w * 0.16, h * 0.44);
+        ctx.lineTo(w * 0.84, h * 0.44);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (ov.kind === 'hand') {
+      const { left, right, modeLabel, steer } = ov;
+      const color = this.calibrating
+        ? this.calibrationIsStraight
+          ? '#39ff88'
+          : '#ffd43b'
+        : modeLabel === 'HANDLEBAR'
+        ? '#39ff88'
+        : '#00f5ff';
+      if (left && right) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(2, w * 0.02);
+        ctx.beginPath();
+        ctx.moveTo(left.mx * w, left.my * h);
+        ctx.lineTo(right.mx * w, right.my * h);
+        ctx.stroke();
+      }
+      const r = Math.max(4, Math.min(w, h) * 0.07);
+      for (const hPt of [left, right]) {
+        if (!hPt) continue;
+        // Draw all 21 hand landmarks when available
+        if (Array.isArray(hPt.landmarks) && hPt.landmarks.length >= 21) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          for (let i = 0; i < hPt.landmarks.length; i++) {
+            const pt = hPt.landmarks[i];
+            ctx.beginPath();
+            ctx.arc(pt.mx * w, pt.my * h, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(hPt.mx * w, hPt.my * h, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
+      if (modeLabel) {
+        ctx.fillStyle = 'rgba(5, 2, 18, 0.72)';
+        ctx.fillRect(2, 2, Math.min(w - 4, 62), 14);
+        ctx.fillStyle = color;
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(modeLabel === 'CALIB' ? 'CALIB' : modeLabel === 'HANDLEBAR' ? 'BAR' : 'WHEEL', 6, 12);
+      }
+      // Small steer gauge at bottom
+      const mid = w * 0.5;
+      const span = w * 0.42;
+      const frac = Math.max(-1, Math.min(1, (steer || 0) / 1.45));
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(mid - span, h - 5, span * 2, 3);
+      ctx.fillStyle = color;
+      if (frac >= 0) ctx.fillRect(mid, h - 5, span * frac, 3);
+      else ctx.fillRect(mid + span * frac, h - 5, -span * frac, 3);
+    } else if (ov.kind === 'head') {
+      const { face, steer } = ov;
+      const headColor = this.calibrating
+        ? this.calibrationIsStraight
+          ? '#39ff88'
+          : '#ffd43b'
+        : '#ff2bd6';
+      if (face && face.detected) {
+        // Position-free head indicator: follows your head anywhere in frame
+        const nx = face.noseX * w;
+        const ny = face.noseY * h;
+        const radius = Math.max(7, Math.min(w, h) * 0.11);
+        ctx.strokeStyle = headColor;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(nx, ny, radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = this.calibrating && this.calibrationIsStraight ? '#39ff88' : '#00f5ff';
+        ctx.beginPath();
+        ctx.arc(nx, ny, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const mid = w * 0.5;
+      const span = w * 0.42;
+      const frac = Math.max(-1, Math.min(1, (steer || 0) / 1.45));
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(mid - span, h - 5, span * 2, 3);
+      ctx.fillStyle = headColor;
+      if (frac >= 0) ctx.fillRect(mid, h - 5, span * frac, 3);
+      else ctx.fillRect(mid + span * frac, h - 5, -span * frac, 3);
+    }
+  }
+
+  /**
+   * Processes every newly decoded camera frame using MediaPipe 3D ML landmarks
+   * (with automatic fallback to pixel heuristics if offline/blocked).
+   */
+  updateGestures(dt, state, callbacks = {}, { allowActions = true } = {}) {
+    for (const k of Object.keys(this.gestureCooldowns)) {
+      if (this.gestureCooldowns[k] > 0) {
+        this.gestureCooldowns[k] = Math.max(0, this.gestureCooldowns[k] - dt);
+      }
+    }
+
+    if (!this.cameraActive || this.controlMode === 'key' || !this.videoEl || this.videoEl.readyState < 2) {
+      this.gestureSteer.left = false;
+      this.gestureSteer.right = false;
+      this.gestureSteer.value = 0;
+      this.barYawDeg = 0;
+      this.lastTrackOverlay = null;
+      return;
+    }
+
+    // Uniform FPS across all body actions (hand, head, and engagement)
+    this.gestureFpsAccum += dt;
+    this.gestureFrameCount += 1;
+    if (this.gestureFpsAccum >= 0.5) {
+      this.gestureFps = Math.round(this.gestureFrameCount / this.gestureFpsAccum);
+      this.gestureFrameCount = 0;
+      this.gestureFpsAccum = 0;
+    }
+
+    const canTrigger = allowActions && state.mode === 'playing';
+
+    // === Primary Path: MediaPipe 3D ML Landmarks ===
+    if (this.vision.status === 'ready') {
+      const nowMs = performance.now();
+
+      if (this.controlMode === 'hand') {
+        const res = this.vision.detectHands(this.videoEl, nowMs);
+        if (!res) return;
+        const { left, right } = res;
+
+        if (left && right) {
+          this.regripHoldTimer = 0.35;
+          this.hadTwoHands = true;
+          this.oneHandHoldTimer = 0;
+          const rawSpanX = right.mx - left.mx;
+          const dy = right.my - left.my;
+          const barDepth = (left.palmSpan - right.palmSpan) / Math.max(0.04, left.palmSpan + right.palmSpan);
+          const zDiff = right.mz - left.mz;
+          const midX = (left.mx + right.mx) * 0.5;
+          const avgY = (left.my + right.my) * 0.5;
+
+          if (!this.gestureBaseline || !this.gestureBaseline.mlHand) {
+            this.gestureBaseline = {
+              ...(this.gestureBaseline || {}),
+              mlHand: {
+                spanX: Math.max(0.14, rawSpanX),
+                dy,
+                wheelAngle: Math.atan2(dy, Math.max(0.08, rawSpanX)),
+                barDepth,
+                zDiff,
+                midX,
+                avgY,
+              },
+            };
+          }
+          const base = this.gestureBaseline.mlHand;
+          const dyDelta = dy - base.dy;
+          const depthVec = (barDepth - base.barDepth) * 2.4 + (zDiff - base.zDiff) * 2.8;
+          // Compare vertical roll against horizontal depth so steering wheels (8°..90° roll)
+          // are always recognized as WHEEL, while level horizontal turns (0°..90° yaw) are BAR.
+          const isWheel = Math.abs(dyDelta) > 0.032 && Math.abs(dyDelta) >= Math.abs(depthVec) * 0.40;
+
+          let steerSignal;
+          if (isWheel) {
+            const wheelAngle = Math.atan2(dy, Math.max(0.06, rawSpanX));
+            steerSignal = (wheelAngle - base.wheelAngle) * 3.8;
+            this.barYawDeg = 0;
+            this.lastGestureLabel = 'WHEEL';
+          } else {
+            // Full ±90° (-π/2 .. +π/2) horizontal handlebar yaw angle from X-Z vector (position-free)
+            const barYaw = Math.atan2(depthVec * 1.25, Math.max(0.015, rawSpanX));
+            this.barYawDeg = Math.round((barYaw * 180) / Math.PI);
+            const normYaw = barYaw / (Math.PI * 0.5); // -1.0 at -90°, +1.0 at +90°
+            steerSignal = normYaw * 1.45;
+            this.lastGestureLabel = 'HANDLEBAR';
+          }
+
+          steerSignal = Math.max(-1.45, Math.min(1.45, steerSignal));
+          this.smoothedHandSteer += (steerSignal - this.smoothedHandSteer) * 0.88;
+
+          // Slowly adapt neutral hand height so UP/DOWN works from any hand position in frame
+          const handVert = avgY - base.avgY;
+          if (Math.abs(handVert) < 0.035) {
+            base.avgY += (avgY - base.avgY) * Math.min(0.1, dt * 0.55);
+          }
+
+          if (canTrigger) {
+            const handPulse = stepAxisPulse(this.handVertPulse, handVert, dt, {
+              negEnter: -0.045,
+              negPeak: -0.08,
+              negReturn: -0.018,
+              posEnter: 0.045,
+              posPeak: 0.08,
+              posReturn: 0.018,
+              lockSec: 0.5,
+            });
+            if (handPulse === 'neg' && this.gestureCooldowns.powerup <= 0) {
+              this.gestureCooldowns.powerup = 0.75;
+              if (callbacks.onPowerUp) callbacks.onPowerUp();
+            } else if (handPulse === 'pos' && this.gestureCooldowns.pause <= 0) {
+              this.gestureCooldowns.pause = 1.6;
+              if (callbacks.onPause) callbacks.onPause('PAUSED BY HAND GESTURE (PUSH DOWN).');
+            }
+          }
+        } else if (left || right) {
+          // Removing one hand grip toggles NPC bounding boxes immediately
+          if (this.hadTwoHands && canTrigger && this.gestureCooldowns.bbox <= 0) {
+            this.hadTwoHands = false;
+            this.oneHandHoldTimer = 0;
+            this.gestureCooldowns.bbox = 0.55;
+            this.lastGestureLabel = 'RE-GRIP · TOGGLE BOXES';
+            if (callbacks.onToggleBbox) callbacks.onToggleBbox();
+          }
+          if (this.regripHoldTimer > 0) {
+            this.regripHoldTimer = Math.max(0, this.regripHoldTimer - dt);
+          } else {
+            this.smoothedHandSteer *= 0.72;
+          }
+        } else {
+          // If user pushed hands down out of the bottom of the frame mid-pulse, still trigger Pause
+          if (
+            canTrigger &&
+            this.handVertPulse.phase === 'pos' &&
+            !this.handVertPulse.fired &&
+            this.gestureCooldowns.pause <= 0
+          ) {
+            this.handVertPulse = createAxisPulse();
+            this.gestureCooldowns.pause = 1.6;
+            if (callbacks.onPause) callbacks.onPause('PAUSED BY HAND GESTURE (PUSH DOWN).');
+          }
+          if (this.regripHoldTimer > 0) {
+            this.regripHoldTimer = Math.max(0, this.regripHoldTimer - dt);
+          } else {
+            this.hadTwoHands = false;
+            this.oneHandHoldTimer = 0;
+            this.smoothedHandSteer *= 0.72;
+          }
+        }
+
+        const deadzone = 0.05;
+        const val = Math.abs(this.smoothedHandSteer) < deadzone ? 0 : this.smoothedHandSteer;
+        this.gestureSteer.value = val;
+        this.gestureSteer.left = val < -deadzone;
+        this.gestureSteer.right = val > deadzone;
+        this.lastTrackOverlay = {
+          kind: 'hand',
+          left,
+          right,
+          modeLabel: this.lastGestureLabel,
+          steer: this.gestureSteer.value,
+        };
+        return;
+      }
+
+      if (this.controlMode === 'head') {
+        const face = this.vision.detectFace(this.videoEl, nowMs);
+        if (!face) return;
+
+        if (face.detected) {
+          this.lastHumanDetected = true;
+          if (!this.gestureBaseline || !this.gestureBaseline.mlHead) {
+            this.gestureBaseline = {
+              ...(this.gestureBaseline || {}),
+              mlHead: {
+                yawProxy: face.yawProxy,
+                rollProxy: face.rollProxy,
+                pitchProxy: face.pitchProxy,
+                faceScale: face.faceScale,
+              },
+            };
+          }
+          const base = this.gestureBaseline.mlHead;
+          const dYaw = face.yawProxy - base.yawProxy;
+          const dRoll = face.rollProxy - base.rollProxy;
+          const dPitch = face.pitchProxy - base.pitchProxy;
+          const scaleRatio = face.faceScale / base.faceScale;
+
+          // Position-free head steering: purely orientation (yaw + roll), works anywhere in frame
+          const rawHeadSteer = Math.max(-1.45, Math.min(1.45, dYaw * 6.0 + dRoll * 4.2));
+          this.smoothedHeadSteer += (rawHeadSteer - this.smoothedHeadSteer) * 0.88;
+
+          const deadzone = 0.055;
+          const val = Math.abs(this.smoothedHeadSteer) < deadzone ? 0 : this.smoothedHeadSteer;
+          this.gestureSteer.value = val;
+          this.gestureSteer.left = val < -deadzone;
+          this.gestureSteer.right = val > deadzone;
+
+          // Continuously adapt neutral orientation, pitch, and scale when resting
+          const adapt = Math.min(0.1, dt * 0.45);
+          if (val === 0) {
+            base.yawProxy += (face.yawProxy - base.yawProxy) * adapt;
+            base.rollProxy += (face.rollProxy - base.rollProxy) * adapt;
+          }
+          if (Math.abs(dPitch) < 0.05) {
+            base.pitchProxy += (face.pitchProxy - base.pitchProxy) * adapt;
+          }
+          if (Math.abs(scaleRatio - 1) < 0.06 && !this.headBackPulse.active) {
+            base.faceScale += (face.faceScale - base.faceScale) * adapt;
+          }
+
+          if (canTrigger) {
+            const headPulse = stepAxisPulse(this.headVertPulse, dPitch, dt, {
+              negEnter: -0.075,
+              negPeak: -0.14,
+              negReturn: -0.03,
+              posEnter: 0.065,
+              posPeak: 0.12,
+              posReturn: 0.025,
+              lockSec: 0.5,
+            });
+            if (headPulse === 'neg' && this.gestureCooldowns.powerup <= 0) {
+              this.gestureCooldowns.powerup = 0.75;
+              this.lastGestureLabel = 'HEAD UP · POWER-UP';
+              if (callbacks.onPowerUp) callbacks.onPowerUp();
+            } else if (headPulse === 'pos' && this.gestureCooldowns.bbox <= 0) {
+              this.gestureCooldowns.bbox = 0.75;
+              this.lastGestureLabel = 'HEAD DOWN · TOGGLE BOXES';
+              if (callbacks.onToggleBbox) callbacks.onToggleBbox();
+            }
+
+            if (scaleRatio < 0.87) {
+              this.headBackPulse.active = true;
+              this.headBackPulse.hold += dt;
+              this.headBackPulse.age += dt;
+              if (scaleRatio < 0.84 && this.headBackPulse.hold >= 0.22 && this.gestureCooldowns.pause <= 0) {
+                this.headBackPulse = { active: false, hold: 0, age: 0 };
+                this.gestureCooldowns.pause = 1.6;
+                this.lastGestureLabel = 'HEAD BACK · PAUSE';
+                if (callbacks.onPause) callbacks.onPause('PAUSED BY HEAD GESTURE (MOVE BACK).');
+              }
+            } else if (this.headBackPulse.active && scaleRatio > 0.91) {
+              const withinPulse = this.headBackPulse.age <= 1.6;
+              this.headBackPulse = { active: false, hold: 0, age: 0 };
+              if (withinPulse && this.gestureCooldowns.pause <= 0) {
+                this.gestureCooldowns.pause = 1.6;
+                this.lastGestureLabel = 'HEAD BACK · PAUSE';
+                if (callbacks.onPause) callbacks.onPause('PAUSED BY HEAD GESTURE (MOVE BACK).');
+              }
+            } else if (this.headBackPulse.active) {
+              this.headBackPulse.age += dt;
+              if (this.headBackPulse.age > 1.6) {
+                this.headBackPulse = { active: false, hold: 0, age: 0 };
+              }
+            }
+          }
+          this.lastTrackOverlay = { kind: 'head', face, steer: this.gestureSteer.value };
+        } else {
+          this.lastHumanDetected = false;
+          this.lastTrackOverlay = { kind: 'head', face: null, steer: 0 };
+        }
+        return;
+      }
+    }
+
+    // === Fallback Path: Pixel Heuristics (used only while loading or if CDN/offline) ===
+    const snap = analyzeGestureFrame(this.videoEl, this.gestureCanvas, this.prevGestureLuma, this.colorRef);
+    if (!snap) return;
+    if (!this.colorRef && snap.sampledColors) this.colorRef = snap.sampledColors;
+    this.prevGestureLuma = snap.nextLuma;
+
+    if (!this.gestureBaseline) {
+      const totalW = snap.leftWeight + snap.rightWeight;
+      this.gestureBaseline = {
+        headX: snap.headX ?? 0.5,
+        headY: snap.headY ?? 0.45,
+        headArea: Math.max(0.03, snap.headArea),
+        headTurnBias: snap.headTurnBias || 0,
+        handTilt: snap.leftY !== null && snap.rightY !== null ? snap.leftY - snap.rightY : 0,
+        handSizeBal: totalW > 12 ? (snap.leftWeight - snap.rightWeight) / totalW : 0,
+        handsMidX: snap.leftX !== null && snap.rightX !== null ? (snap.leftX + snap.rightX) * 0.5 : 0.5,
+      };
+    }
+
+    if (this.controlMode === 'hand') {
+      // Exact 3D-to-2D steering kinematics:
+      // - Handlebar (vertical steering axis): hands move in the HORIZONTAL plane (leftY ≈ rightY),
+      //   so steering comes from horizontal grip sweep (midShift) + push-pull depth (sizeBal).
+      // - Steering Wheel (column axis 0°..45° from horizontal, perpendicular to screen to 45° tilt):
+      //   hands rotate vertically around the wheel center (|tiltDelta| > 0.035), so steering comes
+      //   primarily from vertical tilt (leftY - rightY).
+      const hasBothHands = snap.leftY !== null && snap.rightY !== null;
+      let steerSignal = 0;
+
+      if (hasBothHands) {
+        this.regripHoldTimer = 0.35;
+        this.hadTwoHands = true;
+        this.oneHandHoldTimer = 0;
+        const tiltDelta = (snap.leftY - snap.rightY) - (this.gestureBaseline.handTilt || 0);
+        const totalW = snap.leftWeight + snap.rightWeight;
+        const sizeBal =
+          totalW > 14
+            ? (snap.leftWeight - snap.rightWeight) / totalW - (this.gestureBaseline.handSizeBal || 0)
+            : 0;
+        const rawSpanX = snap.leftX !== null && snap.rightX !== null ? snap.rightX - snap.leftX : 0.4;
+        const midShift =
+          snap.leftX !== null && snap.rightX !== null
+            ? (snap.leftX + snap.rightX) * 0.5 - (this.gestureBaseline.handsMidX || 0.5)
+            : 0;
+
+        if (Math.abs(tiltDelta) > 0.032 && Math.abs(tiltDelta) >= Math.abs(sizeBal) * 0.25) {
+          // Steering wheel mode (column 0°..45° from horizontal -> vertical rotation dominates)
+          steerSignal = -tiltDelta * 7.5;
+          this.barYawDeg = 0;
+          this.lastGestureLabel = 'WHEEL';
+        } else {
+          // Handlebar mode (vertical axis -> full ±90° horizontal plane yaw, position-free)
+          const barYaw = Math.atan2(sizeBal * 2.8, Math.max(0.02, rawSpanX));
+          this.barYawDeg = Math.round((barYaw * 180) / Math.PI);
+          steerSignal = (barYaw / (Math.PI * 0.5)) * 1.45;
+          this.lastGestureLabel = 'HANDLEBAR';
+        }
+
+        steerSignal = Math.max(-1.45, Math.min(1.45, steerSignal));
+        this.smoothedHandSteer += (steerSignal - this.smoothedHandSteer) * 0.88;
+      } else if (snap.leftY !== null || snap.rightY !== null) {
+        if (this.hadTwoHands && canTrigger && this.gestureCooldowns.bbox <= 0) {
+          this.hadTwoHands = false;
+          this.oneHandHoldTimer = 0;
+          this.gestureCooldowns.bbox = 0.55;
+          this.lastGestureLabel = 'RE-GRIP · TOGGLE BOXES';
+          if (callbacks.onToggleBbox) callbacks.onToggleBbox();
+        }
+        if (this.regripHoldTimer > 0) {
+          this.regripHoldTimer = Math.max(0, this.regripHoldTimer - dt);
+        } else {
+          this.smoothedHandSteer *= 0.72;
+        }
+      } else {
+        if (
+          canTrigger &&
+          this.handVertPulse.phase === 'pos' &&
+          !this.handVertPulse.fired &&
+          this.gestureCooldowns.pause <= 0
+        ) {
+          this.handVertPulse = createAxisPulse();
+          this.gestureCooldowns.pause = 1.6;
+          this.lastGestureLabel = 'HANDS DOWN · PAUSE';
+          if (callbacks.onPause) callbacks.onPause('PAUSED BY HAND GESTURE (PUSH DOWN).');
+        }
+        if (this.regripHoldTimer > 0) {
+          this.regripHoldTimer = Math.max(0, this.regripHoldTimer - dt);
+        } else {
+          this.hadTwoHands = false;
+          this.oneHandHoldTimer = 0;
+          this.smoothedHandSteer *= 0.72;
+        }
+      }
+
+      const deadzone = 0.08;
+      const val = Math.abs(this.smoothedHandSteer) < deadzone ? 0 : this.smoothedHandSteer;
+      this.gestureSteer.value = val;
+      this.gestureSteer.left = val < -deadzone;
+      this.gestureSteer.right = val > deadzone;
+      this.lastTrackOverlay = {
+        kind: 'hand',
+        left: snap.leftX !== null && snap.leftY !== null ? { mx: snap.leftX, my: snap.leftY } : null,
+        right: snap.rightX !== null && snap.rightY !== null ? { mx: snap.rightX, my: snap.rightY } : null,
+        modeLabel: this.lastGestureLabel,
+        steer: this.gestureSteer.value,
+      };
+
+      if (canTrigger) {
+        if (hasBothHands) {
+          const avgY = (snap.leftY + snap.rightY) * 0.5;
+          if (typeof this.gestureBaseline.handAvgY !== 'number') {
+            this.gestureBaseline.handAvgY = avgY;
+          }
+          let handVert = avgY - this.gestureBaseline.handAvgY;
+          if (snap.bothHandsUp) handVert = Math.min(handVert, -0.09);
+          if (snap.handsPushedDown) handVert = Math.max(handVert, 0.16);
+          const handPulse = stepAxisPulse(this.handVertPulse, handVert, dt, {
+            negEnter: -0.045,
+            negPeak: -0.08,
+            negReturn: -0.018,
+            posEnter: 0.045,
+            posPeak: 0.08,
+            posReturn: 0.018,
+            lockSec: 0.5,
+          });
+          if (handPulse === 'neg' && this.gestureCooldowns.powerup <= 0) {
+            this.gestureCooldowns.powerup = 0.75;
+            this.lastGestureLabel = 'HANDS UP · POWER-UP';
+            if (callbacks.onPowerUp) callbacks.onPowerUp();
+          } else if (handPulse === 'pos' && this.gestureCooldowns.pause <= 0) {
+            this.gestureCooldowns.pause = 1.6;
+            this.lastGestureLabel = 'HANDS DOWN · PAUSE';
+            if (callbacks.onPause) callbacks.onPause('PAUSED BY HAND GESTURE (PUSH DOWN).');
+          }
+        } else if (snap.bothHandsUp && this.gestureCooldowns.powerup <= 0) {
+          this.gestureCooldowns.powerup = 0.75;
+          this.lastGestureLabel = 'HANDS UP · POWER-UP';
+          if (callbacks.onPowerUp) callbacks.onPowerUp();
+        } else if (snap.handsPushedDown && this.gestureCooldowns.pause <= 0) {
+          this.gestureCooldowns.pause = 1.6;
+          this.lastGestureLabel = 'HANDS DOWN · PAUSE';
+          if (callbacks.onPause) callbacks.onPause('PAUSED BY HAND GESTURE (PUSH DOWN).');
+        }
+      }
+    } else if (this.controlMode === 'head' && this.gestureBaseline) {
+      this.lastHumanDetected = snap.humanDetected;
+
+      // High-FPS proportional head steering (60-120+ FPS)
+      const dx = snap.headX !== null ? snap.headX - this.gestureBaseline.headX : 0;
+      const turnDelta = (snap.headTurnBias || 0) - (this.gestureBaseline.headTurnBias || 0);
+      const rawHeadSteer = Math.max(-1.45, Math.min(1.45, dx * 8.5 + turnDelta * 3.0));
+      this.smoothedHeadSteer += (rawHeadSteer - this.smoothedHeadSteer) * 0.84;
+
+      const deadzone = 0.09;
+      const val = Math.abs(this.smoothedHeadSteer) < deadzone ? 0 : this.smoothedHeadSteer;
+      this.gestureSteer.value = val;
+      this.gestureSteer.left = val < -deadzone;
+      this.gestureSteer.right = val > deadzone;
+      this.lastTrackOverlay = {
+        kind: 'head',
+        face:
+          snap.headX !== null && snap.headY !== null
+            ? {
+                detected: true,
+                noseX: snap.headX,
+                noseY: snap.headY,
+                faceBox: {
+                  minX: Math.max(0, snap.headX - 0.14),
+                  maxX: Math.min(1, snap.headX + 0.14),
+                  minY: Math.max(0, snap.headY - 0.18),
+                  maxY: Math.min(1, snap.headY + 0.18),
+                },
+              }
+            : null,
+        steer: this.gestureSteer.value,
+      };
+
+      if (canTrigger && snap.headY !== null) {
+        const dy = snap.headY - this.gestureBaseline.headY;
+        const areaRatio = snap.headArea / this.gestureBaseline.headArea;
+
+        const headPulse = stepAxisPulse(this.headVertPulse, dy * 1.35, dt, {
+          negEnter: -0.04,
+          negPeak: -0.072,
+          negReturn: -0.015,
+          posEnter: 0.038,
+          posPeak: 0.068,
+          posReturn: 0.015,
+          lockSec: 0.5,
+        });
+        if (headPulse === 'neg' && this.gestureCooldowns.powerup <= 0) {
+          this.gestureCooldowns.powerup = 0.75;
+          this.lastGestureLabel = 'HEAD UP · POWER-UP';
+          if (callbacks.onPowerUp) callbacks.onPowerUp();
+        } else if (headPulse === 'pos' && this.gestureCooldowns.bbox <= 0) {
+          this.gestureCooldowns.bbox = 0.75;
+          this.lastGestureLabel = 'HEAD DOWN · TOGGLE BOXES';
+          if (callbacks.onToggleBbox) callbacks.onToggleBbox();
+        }
+
+        if (areaRatio < 0.87 && snap.headArea > 0.006) {
+          this.headBackPulse.active = true;
+          this.headBackPulse.hold += dt;
+          this.headBackPulse.age += dt;
+          if (areaRatio < 0.82 && this.headBackPulse.hold >= 0.22 && this.gestureCooldowns.pause <= 0) {
+            this.headBackPulse = { active: false, hold: 0, age: 0 };
+            this.gestureCooldowns.pause = 1.6;
+            this.lastGestureLabel = 'HEAD BACK · PAUSE';
+            if (callbacks.onPause) callbacks.onPause('PAUSED BY HEAD GESTURE (MOVE BACK).');
+          }
+        } else if (this.headBackPulse.active && areaRatio > 0.91) {
+          const withinPulse = this.headBackPulse.age <= 1.6;
+          this.headBackPulse = { active: false, hold: 0, age: 0 };
+          if (withinPulse && this.gestureCooldowns.pause <= 0) {
+            this.gestureCooldowns.pause = 1.6;
+            this.lastGestureLabel = 'HEAD BACK · PAUSE';
+            if (callbacks.onPause) callbacks.onPause('PAUSED BY HEAD GESTURE (MOVE BACK).');
+          }
+        } else if (this.headBackPulse.active) {
+          this.headBackPulse.age += dt;
+          if (this.headBackPulse.age > 1.6) {
+            this.headBackPulse = { active: false, hold: 0, age: 0 };
+          }
+        }
+      }
+    }
+  }
+
+  update(dt, state, callbacks = {}) {
     const clampedDt = Math.min(dt, 0.05);
 
-    // Keep mini bust canvas animated when in bust mode
-    if (miniBustCanvas && this.mode === 'bust' && this.cameraActive) {
-      renderBustToCanvas(miniBustCanvas, this.bustSpec, {
-        time: state.time,
-        lookAway: this.simulatedLookAway,
-        scanline: true,
-      });
+    if (this.cameraNotice.timer > 0) {
+      this.cameraNotice.timer = Math.max(0, this.cameraNotice.timer - clampedDt);
     }
 
     if (state.mode !== 'playing') {
       this.warningBanner.active = false;
+      // Keep live tracking overlays updated on Title Screen & Camera Setup dialog without firing actions
+      if (this.enabled && this.cameraActive && this.controlMode !== 'key') {
+        this.updateGestures(clampedDt, state, callbacks, { allowActions: false });
+      } else {
+        this.gestureSteer.left = false;
+        this.gestureSteer.right = false;
+      }
+      if (this.vision.status === 'loading' && this.cameraActive) {
+        this.statusLabel = 'LOADING AI TRACKER...';
+      }
       return;
     }
 
-    // Engagement sequence is driven strictly by the camera (or explicit bust test toggle).
-    // If Driver Guard is disabled (skipped), never emit warnings or auto-pause.
     if (!this.enabled) {
       this.warningBanner.active = false;
       this.unresponsiveTimer = 0;
       this.consecutiveTimeouts = 0;
-      this.statusLabel = 'DISABLED';
+      this.statusLabel = 'CAM OFF';
       return;
     }
 
-    // Sample physical features & attention every 0.25s
-    this.sampleAccum += clampedDt;
-    if (this.cameraActive && this.sampleAccum >= 0.25) {
-      this.sampleAccum = 0;
-      if (this.mode === 'bust') {
-        if (this.simulatedLookAway) {
-          this.matchScore = 0.42;
-          this.isLooking = false;
+    // Uniform FPS across all body actions: run gestures and engagement check on the same frame rate
+    this.updateGestures(clampedDt, state, callbacks, { allowActions: true });
+
+    if (this.cameraActive && this.videoEl && this.videoEl.readyState >= 2) {
+      if (this.vision.status === 'ready') {
+        const nowMs = performance.now();
+        let engaged = false;
+        if (this.controlMode === 'head' && this.lastTrackOverlay && this.lastTrackOverlay.kind === 'head') {
+          const face = this.lastTrackOverlay.face;
+          engaged = Boolean(face && face.detected && Math.abs(face.yawProxy) < 0.55);
         } else {
-          this.matchScore = 0.96;
-          this.isLooking = true;
+          const face = this.vision.detectFace(this.videoEl, nowMs);
+          engaged = Boolean(face && face.detected && Math.abs(face.yawProxy) < 0.55);
         }
-      } else if (this.mode === 'camera' && this.videoEl && this.videoEl.readyState >= 2) {
+        this.lastHumanDetected = engaged;
+        this.isLooking = engaged;
+        this.matchScore = engaged ? 1.0 : 0.0;
+      } else {
         const current = extractPhysicalFeatures(this.videoEl, this.scratchCanvas);
         if (current && this.storedProfile && this.storedProfile.features) {
           this.matchScore = comparePhysicalFeatures(this.storedProfile.features, current);
-          // Relaxed for typical desktop/laptop viewing (facing toward the screen, up to ~1 monitor diagonal away)
           const hasSignal = current.lumNorm > 0.05;
-          this.isLooking = hasSignal && this.matchScore >= 0.50;
+          this.isLooking = hasSignal && this.matchScore >= 0.58;
         }
       }
     }
 
-    // Determine camera-only attention state (keyboard/steering idle is ignored)
     const notLooking = this.cameraActive && !this.isLooking;
     const awaitingAfterCamOff = !this.cameraActive && this.consecutiveTimeouts === 1;
 
-    // 1. Camera Alert Warning: trigger while the camera sees the driver is not looking AND
-    //    either a barrier/car approaches, the kart goes off-road, OR the kart just collided.
+    // 1. Camera Alert Warning: trigger while eyes are off camera AND
+    //    either a barrier/car approaches, kart goes off-road, or kart just collided.
     const isOffRoad = Boolean(state.player && state.player.isOffRoad);
     const recentlyCollided = Boolean(
       state.player &&
@@ -783,12 +1928,7 @@ export class DriverMonitor {
         alertText = '⚠ OFF-ROAD — EYES OFF CAMERA!';
         severity = 'critical';
       }
-      this.warningBanner = {
-        active: true,
-        text: alertText,
-        severity,
-        hazard,
-      };
+      this.warningBanner = { active: true, text: alertText, severity, hazard };
       if (state.time - this.lastBeepTime >= 0.85) {
         this.lastBeepTime = state.time;
         if (this.sound && typeof this.sound.playWarning === 'function') {
@@ -800,10 +1940,8 @@ export class DriverMonitor {
     }
 
     // 2. Five-second camera-only non-response escalation:
-    //    1st 5s (5s total)  -> turn camera off (consecutiveTimeouts = 1)
-    //    2nd 5s (10s total) -> check for collision OR off-road right after 10th second:
-    //                          - collided or off-road -> Game Over
-    //                          - otherwise            -> Pause
+    //    5s  -> turn camera off & revert control mode back to KEY
+    //    10s -> post-10s check: collision or off-road => Game Over; otherwise => Pause
     if (this.postTenSecActive) {
       this.postTenSecTimer += clampedDt;
       const collidedAfterTen =
@@ -824,7 +1962,7 @@ export class DriverMonitor {
           try {
             localStorage.setItem('neon_kart_infinity_best', String(state.bestScore));
           } catch {
-            // ignore storage quota errors
+            // ignore
           }
         }
         state.mode = 'gameover';
@@ -854,7 +1992,7 @@ export class DriverMonitor {
       const remaining = Math.max(0, 5.0 - this.unresponsiveTimer);
 
       if (this.consecutiveTimeouts === 0) {
-        this.statusLabel = `NO FACE MATCH · CAM OFF IN ${remaining.toFixed(1)}s`;
+        this.statusLabel = `NO FACE MATCH (${Math.round(this.matchScore * 100)}%) · CAM OFF IN ${remaining.toFixed(1)}s`;
       } else {
         this.statusLabel = `NO CAMERA RESPONSE · CHECK IN ${remaining.toFixed(1)}s`;
       }
@@ -864,31 +2002,43 @@ export class DriverMonitor {
         this.consecutiveTimeouts += 1;
 
         if (this.consecutiveTimeouts === 1) {
-          // 1st consecutive 5s timeout: turn camera off (game keeps running even off-road or on collision)
-          this.stopCamera();
+          // 1st consecutive 5s timeout: turn camera off and revert control mode to KEY
+          this.stopCamera({ revertToKey: true });
           this.isLooking = false;
-          this.statusLabel = 'CAM OFF (5s NO MATCH · 1/2)';
-          state.showToast('CAMERA TURNED OFF (5s NO RESPONSE)', '#ffd43b', 2.4);
+          this.statusLabel = 'CAM OFF · KEY MODE (1/2)';
+          this.cameraNotice = {
+            text: 'CAMERA AUTOMATICALLY TURNED OFF (5s NO RESPONSE) · SWITCHED TO KEY MODE',
+            timer: 4.0,
+          };
+          state.showToast('CAMERA OFF · SWITCHED TO KEY MODE', '#ffd43b', 2.4);
         } else {
-          // 2nd consecutive 5s timeout (10s total): pause unless player collides again right after 10s
-          this.stopCamera();
+          // 2nd consecutive 5s timeout (10s total): pause unless player collides or goes off-road right after 10s
+          this.stopCamera({ revertToKey: true });
           this.isLooking = false;
           this.postTenSecActive = true;
           this.postTenSecTimer = 0;
           this.tenSecCollisionBaseline = state.player ? state.player.lastCollisionTime : -1;
-          this.statusLabel = '10s ELAPSED · CHECKING COLLISION';
+          this.statusLabel = '10s ELAPSED · CHECKING';
         }
       }
     } else if (this.cameraActive && this.isLooking) {
-      // Camera sees the enrolled driver again -> reset timers & strikes
       this.unresponsiveTimer = 0;
       this.consecutiveTimeouts = 0;
       this.postTenSecActive = false;
       this.postTenSecTimer = 0;
-      this.statusLabel =
-        this.mode === 'bust'
-          ? `BUST MATCH ${Math.round(this.matchScore * 100)}%`
-          : `DRIVER MATCH ${Math.round(this.matchScore * 100)}%`;
+      const tag = this.vision.status === 'ready' ? 'ML' : 'FB';
+      if (this.vision.status === 'loading') {
+        this.statusLabel = 'LOADING AI TRACKER...';
+      } else if (this.controlMode === 'head') {
+        const dir = this.gestureSteer.left ? '←' : this.gestureSteer.right ? '→' : '●';
+        this.statusLabel = `HEAD[${tag}] ${dir} (${this.gestureSteer.value.toFixed(2)}x)`;
+      } else if (this.controlMode === 'hand') {
+        const dir = this.gestureSteer.left ? '←' : this.gestureSteer.right ? '→' : '●';
+        const kind = this.lastGestureLabel === 'HANDLEBAR' ? `BAR ${this.barYawDeg}°` : 'WHEEL';
+        this.statusLabel = `${kind}[${tag}] ${dir} (${this.gestureSteer.value.toFixed(2)}x)`;
+      } else {
+        this.statusLabel = `DRIVER MATCH ${Math.round(this.matchScore * 100)}%`;
+      }
     } else if (!this.cameraActive) {
       this.unresponsiveTimer = 0;
       this.statusLabel = 'CAM OFF';

@@ -81,35 +81,42 @@
       </div>
     </header>
 
-    <!-- Top-Right Corner Controls: Pause Button & Driver Presence Guard -->
+    <!-- Top-Right Corner Controls: Control Mode Icon, Pause Button & Camera Guard -->
     <div id="corner-controls" class="corner-controls">
+      <div id="hud-control-mode-badge" class="control-mode-badge" title="Active Control Mode (Key / Hand / Head)">
+        <span id="hud-control-mode-icon" class="control-mode-icon">⌨</span>
+        <span id="hud-control-mode-text">KEY</span>
+      </div>
       <button id="btn-pause-corner" class="corner-pause-btn" type="button" title="Pause or Resume Race (P)">
         ⏸ PAUSE <kbd>P</kbd>
       </button>
-      <button id="btn-driver-guard" class="corner-guard-btn" type="button" title="Open Driver Presence &amp; Camera Guard">
+      <button id="btn-driver-guard" class="corner-guard-btn" type="button" title="Open Camera &amp; Control Mode Setup">
         <span id="driver-guard-dot" class="guard-dot"></span>
-        <span id="driver-guard-label">DRIVER GUARD</span>
+        <span id="driver-guard-label">CAMERA</span>
       </button>
     </div>
 
-    <!-- Compact Driver Monitor Mini-Panel (visible when Driver Guard is active) -->
-    <aside id="driver-mini-panel" class="driver-mini-panel hidden" aria-label="Driver Presence Monitor">
+    <!-- Compact Driver Monitor Mini-Panel (visible when Camera Guard is active) -->
+    <aside id="driver-mini-panel" class="driver-mini-panel hidden" aria-label="Camera Presence Monitor">
       <div class="driver-mini-media">
-        <canvas id="mini-bust-canvas" class="driver-mini-feed" width="88" height="88"></canvas>
-        <video id="driver-video" class="driver-mini-feed hidden" autoplay playsinline muted></video>
+        <video id="driver-video" class="driver-mini-feed" autoplay playsinline muted></video>
+        <canvas id="driver-video-overlay" class="video-track-overlay" width="96" height="72"></canvas>
         <div id="driver-cam-off-badge" class="driver-cam-off-badge hidden">CAM OFF</div>
       </div>
       <div class="driver-mini-info">
-        <div id="driver-mini-status" class="driver-mini-status">TEST BUST ACTIVE</div>
+        <div id="driver-mini-status" class="driver-mini-status">LIVE CAM ACTIVE</div>
         <div class="driver-mini-actions">
-          <button id="btn-sim-lookaway" class="mini-action-btn" type="button" title="Simulate looking away in Bust Test Mode">LOOK AWAY</button>
-          <button id="btn-switch-camera" class="mini-action-btn mini-action-cam" type="button" title="Enable Live Webcam">USE CAM</button>
+          <button id="btn-recenter-gesture" class="mini-action-btn hidden" type="button" title="Recenter neutral head/hand position">RECENTER</button>
+          <button id="btn-switch-camera" class="mini-action-btn mini-action-cam" type="button" title="Toggle Live Webcam">CAM OFF</button>
         </div>
       </div>
     </aside>
 
     <!-- Hazard Attention Warning Banner (Barrier / Car Ahead while inattentive) -->
     <div id="driver-warning-banner" class="driver-warning-banner hidden" role="alert" aria-live="assertive"></div>
+
+    <!-- Temporary Camera Auto-Off Notice (independent of gameplay toasts) -->
+    <div id="driver-cam-notice" class="driver-cam-notice hidden" role="status" aria-live="polite"></div>
 
     <!-- Active Power-Ups In-Use Indicator Strip -->
     <div id="active-powerups" class="active-powerups" aria-live="polite"></div>
@@ -127,6 +134,9 @@
           </div>
           <span id="drift-tier-label" class="drift-tier">READY</span>
         </div>
+        <button id="btn-use-powerup" class="icon-btn powerup-action-btn" type="button" title="Activate Top Power-Up (W / E)">
+          ⚡ USE ITEM
+        </button>
         <button id="btn-bbox-toggle" class="icon-btn bbox-toggle-btn" type="button" title="Toggle NPC Bounding Boxes (B)">
           BBOX: OFF
         </button>
@@ -167,55 +177,74 @@
           <div class="feat"><strong>POWER-UP STACK</strong><span>Collect yellow tokens &amp; colored cubes into your LIFO stack; press W/E to fire top</span></div>
           <div class="feat"><strong>TRIPLE VIEW + RADAR</strong><span>3D chase + top-left Vertical &amp; top-right Horizontal views + braking alerts (B)</span></div>
         </div>
+        <div class="title-camera-bar">
+          <div class="title-cam-row">
+            <span class="pause-setting-k">CAMERA</span>
+            <button id="btn-title-camera" class="chip-btn" type="button">OFF</button>
+            <div id="title-mode-group" class="pause-chip-inline hidden">
+              <button class="chip-btn active" data-title-mode="key" type="button">⌨ KEY</button>
+              <button class="chip-btn" data-title-mode="hand" type="button">✋ HAND</button>
+              <button class="chip-btn" data-title-mode="head" type="button">🙂 HEAD</button>
+            </div>
+            <span id="title-mode-default" class="title-mode-note">⌨ KEY MODE (DEFAULT)</span>
+          </div>
+          <div id="title-video-wrap" class="title-video-wrap hidden">
+            <video id="title-camera-preview" class="title-camera-preview" autoplay playsinline muted></video>
+            <canvas id="title-video-overlay" class="video-track-overlay" width="160" height="108"></canvas>
+          </div>
+          <div id="title-gesture-hint" class="title-gesture-hint hidden"></div>
+        </div>
         <div class="btn-row">
           <button id="btn-start" class="primary-btn" type="button">LAUNCH RACE</button>
-          <button id="btn-open-driver-dialog" class="secondary-btn" type="button">DRIVER GUARD</button>
+          <button id="btn-open-driver-dialog" class="secondary-btn" type="button">CAMERA SETUP</button>
           <button id="btn-open-garage" class="secondary-btn" type="button">GARAGE</button>
         </div>
         <div class="hint-line">Press <kbd>SPACE</kbd> or <kbd>ENTER</kbd> to start &bull; <kbd>G</kbd> for Garage &bull; <kbd>P</kbd> to Pause</div>
       </div>
     </div>
 
-    <!-- Driver Presence & Physical Feature Confirmation Dialog (Random Bust Test + Live Camera) -->
+    <!-- Camera & Control Mode Dialog -->
     <div id="overlay-driver-dialog" class="overlay" role="dialog" aria-modal="true" aria-labelledby="driver-dialog-title">
       <div class="modal-card modal-driver">
-        <div class="badge" id="driver-dialog-badge">DRIVER PRESENCE &bull; TEST BUST MODE</div>
-        <h2 id="driver-dialog-title" class="modal-title">ENABLE DRIVER GUARD?</h2>
+        <div class="badge" id="driver-dialog-badge">CAMERA GUARD &amp; GESTURE CONTROLS</div>
+        <h2 id="driver-dialog-title" class="modal-title">ENABLE CAMERA?</h2>
         <p class="subtitle driver-dialog-desc">
-          Store your physical features locally to verify you are the active driver.
-          If you stop playing or looking, you will get a warning whenever a barrier or car approaches&mdash;even while you keep driving.
-          After 5s of no response, the camera turns off; if it happens consecutively again, the game pauses.
+          Enable your webcam to store your physical features locally, unlock <strong>Hand</strong> and <strong>Head</strong> steering modes,
+          and receive hazard warnings if you look away. After 5s of no response, the camera turns off and reverts to <strong>Key</strong> mode.
         </p>
 
         <div class="driver-preview-wrap">
           <div class="driver-preview-frame">
-            <canvas id="bust-preview-canvas" width="220" height="220" aria-label="Randomly generated test driver bust"></canvas>
             <video id="dialog-camera-preview" class="hidden" autoplay playsinline muted></video>
+            <canvas id="dialog-video-overlay" class="video-track-overlay" width="196" height="196"></canvas>
+            <div id="dialog-camera-placeholder" class="dialog-cam-placeholder">CAMERA OFF</div>
           </div>
           <div class="driver-preview-meta">
             <div class="driver-meta-row">
-              <span class="driver-meta-k">SOURCE</span>
-              <span id="driver-source-val" class="driver-meta-v neon-cyan">RANDOM TEST BUST</span>
+              <span class="driver-meta-k">CAMERA STATUS</span>
+              <span id="driver-source-val" class="driver-meta-v neon-cyan">OFF (KEY MODE)</span>
             </div>
             <div class="driver-meta-row">
-              <span class="driver-meta-k">FEATURE PROFILE</span>
-              <span id="bust-feature-summary" class="driver-meta-v">112D LOCAL VECTOR</span>
+              <span class="driver-meta-k">CONTROL MODE</span>
+              <div id="dialog-mode-group" class="pause-chip-inline">
+                <button class="chip-btn active" data-dialog-mode="key" type="button">⌨ KEY</button>
+                <button class="chip-btn hidden" data-dialog-mode="hand" type="button">✋ HAND</button>
+                <button class="chip-btn hidden" data-dialog-mode="head" type="button">🙂 HEAD</button>
+              </div>
             </div>
-            <div class="driver-meta-row">
-              <span class="driver-meta-k">PRIVACY</span>
-              <span class="driver-meta-v">100% ON-DEVICE</span>
+            <div id="dialog-gesture-guide" class="driver-gesture-guide">
+              Turn camera on to unlock Hand and Head movement controls.
             </div>
             <div class="driver-preview-btns">
-              <button id="btn-randomize-bust" class="icon-btn" type="button">RANDOMIZE BUST</button>
-              <button id="btn-dialog-use-cam" class="icon-btn" type="button">SWITCH TO CAMERA</button>
+              <button id="btn-dialog-use-cam" class="icon-btn" type="button">TURN CAMERA ON</button>
             </div>
             <div id="driver-dialog-error" class="driver-dialog-error hidden"></div>
           </div>
         </div>
 
         <div class="btn-row">
-          <button id="btn-driver-yes" class="primary-btn" type="button">YES &mdash; STORE &amp; ENABLE</button>
-          <button id="btn-driver-no" class="secondary-btn" type="button">NO &mdash; SKIP</button>
+          <button id="btn-driver-yes" class="primary-btn" type="button">YES &mdash; ENABLE CAMERA</button>
+          <button id="btn-driver-no" class="secondary-btn" type="button">NO &mdash; KEY MODE ONLY</button>
         </div>
       </div>
     </div>
@@ -254,8 +283,12 @@
               <button id="btn-pause-camera" class="chip-btn" type="button">OFF</button>
             </div>
             <div class="pause-setting-row">
-              <span class="pause-setting-k">DRIVER GUARD</span>
-              <button id="btn-pause-driver" class="chip-btn" type="button">CONFIGURE</button>
+              <span class="pause-setting-k">CONTROL MODE</span>
+              <div id="pause-opt-control" class="pause-chip-inline"></div>
+            </div>
+            <div id="pause-row-calibrate" class="pause-setting-row hidden">
+              <span class="pause-setting-k">CALIBRATE</span>
+              <button id="btn-pause-calibrate" class="chip-btn" type="button">CALIBRATE</button>
             </div>
           </div>
         </div>
@@ -289,17 +322,61 @@
       </div>
     </div>
 
-    <!-- Continue Camera Choice Dialog (shown when continuing after a round ends with Driver Guard enabled) -->
+    <!-- Continue Camera Choice Dialog (shown when continuing / restarting) -->
     <div id="overlay-camera-continue" class="overlay" role="dialog" aria-modal="true" aria-labelledby="cam-continue-title">
       <div class="modal-card modal-compact">
-        <div class="badge">DRIVER GUARD</div>
+        <div class="badge">CAMERA &amp; CONTROLS</div>
         <h2 id="cam-continue-title" class="modal-title">KEEP CAMERA ON?</h2>
         <p class="subtitle">
-          Choose whether to keep camera monitoring active for the next round.
+          Choose whether to keep camera monitoring active and pick your control mode for the next round.
         </p>
+        <div id="continue-mode-wrap" class="continue-mode-wrap">
+          <span class="pause-setting-k">MODE IF CAMERA ON</span>
+          <div id="continue-mode-group" class="pause-chip-inline">
+            <button class="chip-btn active" data-continue-mode="key" type="button">⌨ KEY</button>
+            <button class="chip-btn" data-continue-mode="hand" type="button">✋ HAND</button>
+            <button class="chip-btn" data-continue-mode="head" type="button">🙂 HEAD</button>
+          </div>
+        </div>
         <div class="btn-row btn-row-wrap">
           <button id="btn-cam-keep-on" class="primary-btn" type="button">YES &mdash; KEEP ON</button>
-          <button id="btn-cam-turn-off" class="secondary-btn" type="button">NO &mdash; TURN OFF</button>
+          <button id="btn-cam-turn-off" class="secondary-btn" type="button">NO &mdash; KEY MODE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Straight-Pose Calibration Overlay (required before starting in Hand or Head mode) -->
+    <div id="overlay-calibration" class="overlay" role="dialog" aria-modal="true" aria-labelledby="calib-title">
+      <div class="modal-card modal-calibration">
+        <div class="badge" id="calib-badge">STRAIGHT-LINE CALIBRATION</div>
+        <h2 id="calib-title" class="modal-title">HOLD STRAIGHT TO START</h2>
+        <p id="calib-desc" class="subtitle driver-dialog-desc">
+          Hold both hands level or keep your head straight ahead so the kart starts centered and drives straight.
+        </p>
+
+        <div class="driver-preview-wrap calib-preview-wrap">
+          <div id="calib-preview-frame" class="driver-preview-frame calib-preview-frame">
+            <video id="calib-video-preview" autoplay playsinline muted></video>
+            <canvas id="calib-video-overlay" class="video-track-overlay" width="220" height="165"></canvas>
+          </div>
+          <div class="calib-status-col">
+            <div class="driver-meta-row">
+              <span class="driver-meta-k">CONTROL MODE</span>
+              <span id="calib-mode-val" class="driver-meta-v neon-cyan">HAND MODE</span>
+            </div>
+            <div id="calib-status-text" class="calib-status-text">Show both hands level &amp; straight ahead</div>
+            <div class="calib-progress-wrap">
+              <div class="calib-progress-bg">
+                <div id="calib-progress-fill" class="calib-progress-fill"></div>
+              </div>
+              <span id="calib-progress-pct" class="calib-progress-pct">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-row btn-row-wrap">
+          <button id="btn-calib-key-mode" class="secondary-btn" type="button">USE KEY MODE</button>
+          <button id="btn-calib-cancel" class="secondary-btn btn-subtle" type="button">CANCEL</button>
         </div>
       </div>
     </div>

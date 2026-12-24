@@ -17,7 +17,7 @@ import {
 import { Renderer3D } from './renderer3d.js';
 import { CornerScrollingViews } from './renderer2dViews.js';
 import { CustomizationPipeline } from './customizationPipeline.js';
-import { DriverMonitor, renderBustToCanvas } from './driverMonitor.js';
+import { DriverMonitor } from './driverMonitor.js';
 
 const canvas3d = document.getElementById('canvas-3d');
 const canvasVertical = document.getElementById('canvas-vertical');
@@ -58,6 +58,18 @@ const overlayGameOver = document.getElementById('overlay-gameover');
 const overlayGarage = document.getElementById('overlay-garage');
 const overlayDriverDialog = document.getElementById('overlay-driver-dialog');
 const overlayCameraContinue = document.getElementById('overlay-camera-continue');
+const overlayCalibration = document.getElementById('overlay-calibration');
+const calibTitle = document.getElementById('calib-title');
+const calibDesc = document.getElementById('calib-desc');
+const calibPreviewFrame = document.getElementById('calib-preview-frame');
+const calibVideoPreview = document.getElementById('calib-video-preview');
+const calibVideoOverlay = document.getElementById('calib-video-overlay');
+const calibModeVal = document.getElementById('calib-mode-val');
+const calibStatusText = document.getElementById('calib-status-text');
+const calibProgressFill = document.getElementById('calib-progress-fill');
+const calibProgressPct = document.getElementById('calib-progress-pct');
+const btnCalibKeyMode = document.getElementById('btn-calib-key-mode');
+const btnCalibCancel = document.getElementById('btn-calib-cancel');
 const pauseSubtitle = document.getElementById('pause-subtitle');
 const goBadge = document.getElementById('go-badge');
 const goTitle = document.getElementById('go-title');
@@ -75,32 +87,49 @@ const btnPauseBbox = document.getElementById('btn-pause-bbox');
 const btnPausePip = document.getElementById('btn-pause-pip');
 const btnPauseBiome = document.getElementById('btn-pause-biome');
 const btnPauseCamera = document.getElementById('btn-pause-camera');
-const btnPauseDriver = document.getElementById('btn-pause-driver');
+const pauseOptControl = document.getElementById('pause-opt-control');
+const pauseRowCalibrate = document.getElementById('pause-row-calibrate');
+const btnPauseCalibrate = document.getElementById('btn-pause-calibrate');
 const btnTitlePause = document.getElementById('btn-title-pause');
 const pauseOptDifficulty = document.getElementById('pause-opt-difficulty');
 
-// Corner Pause & Driver Guard DOM refs
+// Title, HUD Power-Up & Control Mode DOM refs
+const btnUsePowerup = document.getElementById('btn-use-powerup');
+const hudControlModeBadge = document.getElementById('hud-control-mode-badge');
+const hudControlModeIcon = document.getElementById('hud-control-mode-icon');
+const hudControlModeText = document.getElementById('hud-control-mode-text');
+const btnTitleCamera = document.getElementById('btn-title-camera');
+const titleModeGroup = document.getElementById('title-mode-group');
+const titleModeDefault = document.getElementById('title-mode-default');
+const titleVideoWrap = document.getElementById('title-video-wrap');
+const titleCameraPreview = document.getElementById('title-camera-preview');
+const titleVideoOverlay = document.getElementById('title-video-overlay');
+const titleGestureHint = document.getElementById('title-gesture-hint');
+
+// Corner Pause & Camera Guard DOM refs
 const btnPauseCorner = document.getElementById('btn-pause-corner');
 const btnDriverGuard = document.getElementById('btn-driver-guard');
 const driverGuardLabel = document.getElementById('driver-guard-label');
 const driverMiniPanel = document.getElementById('driver-mini-panel');
-const miniBustCanvas = document.getElementById('mini-bust-canvas');
 const driverVideo = document.getElementById('driver-video');
+const driverVideoOverlay = document.getElementById('driver-video-overlay');
 const driverCamOffBadge = document.getElementById('driver-cam-off-badge');
 const driverMiniStatus = document.getElementById('driver-mini-status');
-const btnSimLookaway = document.getElementById('btn-sim-lookaway');
+const btnRecenterGesture = document.getElementById('btn-recenter-gesture');
 const btnSwitchCamera = document.getElementById('btn-switch-camera');
 const driverWarningBanner = document.getElementById('driver-warning-banner');
-const bustPreviewCanvas = document.getElementById('bust-preview-canvas');
+const driverCamNotice = document.getElementById('driver-cam-notice');
 const dialogCameraPreview = document.getElementById('dialog-camera-preview');
-const driverDialogBadge = document.getElementById('driver-dialog-badge');
+const dialogVideoOverlay = document.getElementById('dialog-video-overlay');
+const dialogCameraPlaceholder = document.getElementById('dialog-camera-placeholder');
 const driverSourceVal = document.getElementById('driver-source-val');
-const bustFeatureSummary = document.getElementById('bust-feature-summary');
+const dialogModeGroup = document.getElementById('dialog-mode-group');
+const dialogGestureGuide = document.getElementById('dialog-gesture-guide');
 const driverDialogError = document.getElementById('driver-dialog-error');
-const btnRandomizeBust = document.getElementById('btn-randomize-bust');
 const btnDialogUseCam = document.getElementById('btn-dialog-use-cam');
 const btnDriverYes = document.getElementById('btn-driver-yes');
 const btnDriverNo = document.getElementById('btn-driver-no');
+const continueModeGroup = document.getElementById('continue-mode-group');
 
 const sound = new SoundEngine();
 const state = new GameState(sound);
@@ -118,14 +147,115 @@ let modeBeforeGarage = 'start';
 let driverDialogOpen = false;
 let driverDialogAnswered = false;
 let cameraContinueDialogOpen = false;
+let calibrationOpen = false;
+let calibrationAction = 'start'; // 'start' | 'resume'
 let startRaceAfterDialog = false;
-let dialogPreviewMode = 'bust'; // 'bust' | 'camera'
+let selectedContinueMode = 'key';
+
+const GESTURE_HINTS = {
+  key: 'Keyboard mode: A/D or ←/→ steer · Shift/Space drift · W/E or ⚡ button for power-up.',
+  hand: 'Hand mode: Rotate/sweep to steer · Both hands UP = power-up · Remove 1 grip = toggle boxes · Push DOWN = pause.',
+  head: 'Head mode: Turn head left/right to steer · UP = power-up · BACK = pause · DOWN = toggle boxes.',
+};
+
+const CONTROL_MODE_META = {
+  key: { icon: '⌨', label: 'KEY' },
+  hand: { icon: '✋', label: 'HAND' },
+  head: { icon: '🙂', label: 'HEAD' },
+};
 
 const input = {
   left: false,
   right: false,
   drift: false,
 };
+
+function syncControlModeUI() {
+  const camOn = driverMonitor.cameraActive;
+  const mode = camOn ? driverMonitor.controlMode : 'key';
+  if (!camOn && driverMonitor.controlMode !== 'key') {
+    driverMonitor.setControlMode('key');
+  }
+
+  // On-screen mode badge (always visible)
+  const meta = CONTROL_MODE_META[mode] || CONTROL_MODE_META.key;
+  if (hudControlModeIcon) hudControlModeIcon.textContent = meta.icon;
+  if (hudControlModeText) hudControlModeText.textContent = meta.label;
+  if (hudControlModeBadge) {
+    hudControlModeBadge.classList.toggle('mode-hand', mode === 'hand');
+    hudControlModeBadge.classList.toggle('mode-head', mode === 'head');
+  }
+
+  // Title screen camera & mode controls
+  if (btnTitleCamera) {
+    btnTitleCamera.textContent = camOn ? 'ON' : 'OFF';
+    btnTitleCamera.classList.toggle('active', camOn);
+  }
+  if (titleModeGroup) {
+    titleModeGroup.classList.toggle('hidden', !camOn);
+    titleModeGroup.querySelectorAll('[data-title-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.titleMode === mode);
+    });
+  }
+  if (titleModeDefault) {
+    titleModeDefault.classList.toggle('hidden', camOn);
+  }
+  if (titleGestureHint) {
+    titleGestureHint.textContent = GESTURE_HINTS[mode] || '';
+    titleGestureHint.classList.toggle('hidden', !camOn);
+  }
+  if (titleVideoWrap && titleCameraPreview) {
+    titleVideoWrap.classList.toggle('hidden', !camOn);
+    if (camOn && driverMonitor.stream) {
+      if (titleCameraPreview.srcObject !== driverMonitor.stream) {
+        titleCameraPreview.srcObject = driverMonitor.stream;
+        titleCameraPreview.play().catch(() => {});
+      }
+    } else if (!camOn) {
+      titleCameraPreview.srcObject = null;
+    }
+  }
+
+  // Camera Setup dialog controls
+  if (driverSourceVal) {
+    driverSourceVal.textContent = camOn ? `LIVE CAMERA (${meta.label} MODE)` : 'OFF (KEY MODE)';
+  }
+  if (dialogCameraPlaceholder) dialogCameraPlaceholder.classList.toggle('hidden', camOn);
+  if (dialogCameraPreview) {
+    dialogCameraPreview.classList.toggle('hidden', !camOn);
+    if (camOn && driverMonitor.stream && driverDialogOpen) {
+      if (dialogCameraPreview.srcObject !== driverMonitor.stream) {
+        dialogCameraPreview.srcObject = driverMonitor.stream;
+        dialogCameraPreview.play().catch(() => {});
+      }
+    } else if (!camOn) {
+      dialogCameraPreview.srcObject = null;
+    }
+  }
+  if (btnDialogUseCam) {
+    btnDialogUseCam.textContent = camOn ? 'TURN CAMERA OFF' : 'TURN CAMERA ON';
+  }
+  if (dialogModeGroup) {
+    dialogModeGroup.querySelectorAll('[data-dialog-mode]').forEach((btn) => {
+      const m = btn.dataset.dialogMode;
+      const show = m === 'key' || camOn;
+      btn.classList.toggle('hidden', !show);
+      btn.classList.toggle('active', m === mode);
+    });
+  }
+  if (dialogGestureGuide) {
+    dialogGestureGuide.textContent = camOn
+      ? GESTURE_HINTS[mode]
+      : 'Turn camera on to unlock Hand and Head movement controls.';
+  }
+
+  // Continue / Restart dialog mode buttons
+  if (continueModeGroup) {
+    continueModeGroup.querySelectorAll('[data-continue-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.continueMode === selectedContinueMode);
+    });
+  }
+}
 
 function syncPauseSettings() {
   if (btnPauseMute) {
@@ -146,10 +276,35 @@ function syncPauseSettings() {
     const b = state.getActiveBiome();
     btnPauseBiome.textContent = b.short;
   }
+  const camOn = Boolean(driverMonitor.enabled && driverMonitor.cameraActive);
   if (btnPauseCamera) {
-    const camOn = Boolean(driverMonitor.enabled && driverMonitor.mode === 'camera' && driverMonitor.cameraActive);
     btnPauseCamera.textContent = camOn ? 'ON' : 'OFF';
     btnPauseCamera.classList.toggle('active', camOn);
+  }
+  if (pauseOptControl) {
+    pauseOptControl.innerHTML = '';
+    const modes = camOn ? ['key', 'hand', 'head'] : ['key'];
+    for (const m of modes) {
+      const meta = CONTROL_MODE_META[m];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chip-btn${driverMonitor.controlMode === m ? ' active' : ''}`;
+      btn.textContent = `${meta.icon} ${meta.label}`;
+      btn.addEventListener('click', () => {
+        driverMonitor.setControlMode(m);
+        syncControlModeUI();
+        syncPauseSettings();
+      });
+      pauseOptControl.appendChild(btn);
+    }
+  }
+  if (pauseRowCalibrate && btnPauseCalibrate) {
+    const canCalibrate = camOn && (driverMonitor.controlMode === 'hand' || driverMonitor.controlMode === 'head');
+    pauseRowCalibrate.classList.toggle('hidden', !canCalibrate);
+    if (canCalibrate) {
+      btnPauseCalibrate.textContent =
+        driverMonitor.controlMode === 'hand' ? '✋ CALIBRATE HAND' : '🙂 CALIBRATE HEAD';
+    }
   }
   if (pauseOptDifficulty) {
     pauseOptDifficulty.innerHTML = '';
@@ -176,10 +331,13 @@ function syncOverlays() {
   if (overlayCameraContinue) {
     overlayCameraContinue.classList.toggle(
       'overlay-visible',
-      !garageOpen && !driverDialogOpen && cameraContinueDialogOpen
+      !garageOpen && !driverDialogOpen && !calibrationOpen && cameraContinueDialogOpen
     );
   }
-  const anyModal = garageOpen || driverDialogOpen || cameraContinueDialogOpen;
+  if (overlayCalibration) {
+    overlayCalibration.classList.toggle('overlay-visible', !garageOpen && calibrationOpen);
+  }
+  const anyModal = garageOpen || driverDialogOpen || cameraContinueDialogOpen || calibrationOpen;
   overlayStart.classList.toggle('overlay-visible', !anyModal && state.mode === 'start');
   overlayPause.classList.toggle('overlay-visible', !anyModal && state.mode === 'paused');
   overlayGameOver.classList.toggle('overlay-visible', !anyModal && state.mode === 'gameover');
@@ -212,16 +370,70 @@ function syncOverlays() {
   }
 }
 
+function openCalibrationOverlay(action = 'start') {
+  calibrationAction = action;
+  calibrationOpen = true;
+  driverMonitor.beginCalibration();
+
+  const isHand = driverMonitor.controlMode === 'hand';
+  if (calibTitle) calibTitle.textContent = isHand ? 'HOLD HANDS STRAIGHT' : 'HOLD HEAD STRAIGHT';
+  if (calibDesc) {
+    calibDesc.textContent = isHand
+      ? 'Show both hands level and at the same distance to lock straight-line steering before starting.'
+      : 'Face the camera straight ahead with your head level to lock straight-line steering before starting.';
+  }
+  if (calibModeVal) calibModeVal.textContent = isHand ? '✋ HAND MODE' : '🙂 HEAD MODE';
+  if (calibStatusText) {
+    calibStatusText.textContent = driverMonitor.calibrationStatus;
+    calibStatusText.classList.remove('is-straight');
+  }
+  if (calibPreviewFrame) calibPreviewFrame.classList.remove('is-straight');
+  if (calibProgressFill) calibProgressFill.style.width = '0%';
+  if (calibProgressPct) calibProgressPct.textContent = '0%';
+
+  if (calibVideoPreview && driverMonitor.stream) {
+    if (calibVideoPreview.srcObject !== driverMonitor.stream) {
+      calibVideoPreview.srcObject = driverMonitor.stream;
+    }
+    calibVideoPreview.play().catch(() => {});
+  }
+  syncOverlays();
+}
+
+function closeCalibrationOverlay() {
+  calibrationOpen = false;
+  if (calibVideoPreview) calibVideoPreview.srcObject = null;
+  driverMonitor.cancelCalibration();
+  syncOverlays();
+}
+
+function startOrCalibrate(action = 'start') {
+  if (driverMonitor.needsCalibration()) {
+    openCalibrationOverlay(action);
+    return;
+  }
+  if (action === 'resume') {
+    driverMonitor.lastPauseReason = null;
+    state.mode = 'playing';
+  } else {
+    state.startGame();
+  }
+  syncDriverMiniPanel();
+  syncOverlays();
+}
+
 function requestContinueOrRestart() {
   if (driverMonitor.enabled) {
+    selectedContinueMode = driverMonitor.controlMode || 'key';
     cameraContinueDialogOpen = true;
+    syncControlModeUI();
     syncOverlays();
     return;
   }
   driverMonitor.lastPauseReason = null;
   driverMonitor.lastRoundEndReason = null;
   state.startGame();
-  driverMonitor.notifyPlayerInput(state.time);
+  syncControlModeUI();
   syncOverlays();
 }
 
@@ -231,25 +443,20 @@ function openDriverDialog({ startAfter = false } = {}) {
     state.mode = 'paused';
   }
   driverDialogOpen = true;
-  dialogPreviewMode = 'bust';
   if (driverDialogError) {
     driverDialogError.textContent = '';
     driverDialogError.classList.add('hidden');
   }
-  if (dialogCameraPreview) dialogCameraPreview.classList.add('hidden');
-  if (bustPreviewCanvas) bustPreviewCanvas.classList.remove('hidden');
-  if (driverDialogBadge) driverDialogBadge.textContent = 'DRIVER PRESENCE • TEST BUST MODE';
-  if (driverSourceVal) driverSourceVal.textContent = 'RANDOM TEST BUST';
-  if (bustFeatureSummary) bustFeatureSummary.textContent = `112D VECTOR · SEED #${driverMonitor.bustSpec.seed % 10000}`;
-  renderBustToCanvas(bustPreviewCanvas, driverMonitor.bustSpec, { time: state.time, lookAway: false, scanline: true });
+  syncControlModeUI();
   syncOverlays();
 }
 
 function closeDriverDialog() {
   driverDialogOpen = false;
-  if (dialogPreviewMode === 'camera' && !driverMonitor.enabled) {
-    driverMonitor.stopCamera();
+  if (!driverMonitor.enabled && driverMonitor.cameraActive) {
+    driverMonitor.stopCamera({ revertToKey: true });
   }
+  syncControlModeUI();
   syncOverlays();
 }
 
@@ -264,17 +471,22 @@ function syncDriverMiniPanel() {
     if (driverGuardLabel) {
       driverGuardLabel.textContent = active
         ? driverMonitor.cameraActive
-          ? (driverMonitor.mode === 'bust' ? 'GUARD: BUST' : 'GUARD: CAM')
-          : 'GUARD: OFF'
-        : 'DRIVER GUARD';
+          ? 'CAM ON'
+          : 'CAM OFF'
+        : 'CAMERA';
     }
   }
 
+  syncControlModeUI();
+
   if (!active) return;
 
-  const isBust = driverMonitor.mode === 'bust';
-  if (miniBustCanvas) miniBustCanvas.classList.toggle('hidden', !isBust);
-  if (driverVideo) driverVideo.classList.toggle('hidden', isBust);
+  if (driverVideo && driverMonitor.cameraActive && driverMonitor.stream) {
+    if (driverVideo.srcObject !== driverMonitor.stream) {
+      driverVideo.srcObject = driverMonitor.stream;
+      driverVideo.play().catch(() => {});
+    }
+  }
   if (driverCamOffBadge) driverCamOffBadge.classList.toggle('hidden', driverMonitor.cameraActive);
 
   if (driverMiniStatus) {
@@ -283,15 +495,14 @@ function syncDriverMiniPanel() {
     driverMiniStatus.classList.toggle('is-idle', !driverMonitor.cameraActive);
   }
 
-  if (btnSimLookaway) {
-    btnSimLookaway.classList.toggle('hidden', !isBust);
-    btnSimLookaway.textContent = driverMonitor.simulatedLookAway ? 'LOOK BACK' : 'LOOK AWAY';
-    btnSimLookaway.classList.toggle('is-away', driverMonitor.simulatedLookAway);
+  if (btnRecenterGesture) {
+    btnRecenterGesture.classList.toggle(
+      'hidden',
+      !driverMonitor.cameraActive || driverMonitor.controlMode === 'key'
+    );
   }
   if (btnSwitchCamera) {
-    btnSwitchCamera.textContent = !driverMonitor.cameraActive
-      ? (isBust ? 'RE-ARM BUST' : 'CAM ON')
-      : (isBust ? 'USE CAM' : 'CAM OFF');
+    btnSwitchCamera.textContent = driverMonitor.cameraActive ? 'CAM OFF' : 'CAM ON';
   }
 }
 
@@ -511,21 +722,24 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (calibrationOpen) {
+    if (code === 'Escape') {
+      closeCalibrationOverlay();
+    }
+    return;
+  }
+
   if (code === 'ArrowLeft' || code === 'KeyA') {
     input.left = true;
-    driverMonitor.notifyPlayerInput(state.time);
   } else if (code === 'ArrowRight' || code === 'KeyD') {
     input.right = true;
-    driverMonitor.notifyPlayerInput(state.time);
   } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'Space') {
     if (state.mode === 'start' && code === 'Space') {
       e.preventDefault();
-      if (!driverDialogAnswered) {
+      if (!driverDialogAnswered && !driverMonitor.cameraActive) {
         openDriverDialog({ startAfter: true });
       } else {
-        state.startGame();
-        driverMonitor.notifyPlayerInput(state.time);
-        syncOverlays();
+        startOrCalibrate('start');
       }
       return;
     }
@@ -536,27 +750,22 @@ window.addEventListener('keydown', (e) => {
     }
     if (code === 'Space') e.preventDefault();
     input.drift = true;
-    driverMonitor.notifyPlayerInput(state.time);
   } else if (code === 'KeyE' || code === 'KeyF' || code === 'KeyW' || code === 'ArrowUp' || code === 'Enter') {
     if (state.mode === 'start' && code === 'Enter') {
-      if (!driverDialogAnswered) {
+      if (!driverDialogAnswered && !driverMonitor.cameraActive) {
         openDriverDialog({ startAfter: true });
       } else {
-        state.startGame();
-        driverMonitor.notifyPlayerInput(state.time);
-        syncOverlays();
+        startOrCalibrate('start');
       }
       return;
     }
     if (state.mode === 'playing') {
       state.triggerItem();
-      driverMonitor.notifyPlayerInput(state.time);
     }
   } else if (code === 'KeyP' || code === 'Escape') {
     if (state.mode === 'playing' || state.mode === 'paused') {
       if (state.mode === 'paused') driverMonitor.lastPauseReason = null;
       state.togglePause();
-      if (state.mode === 'playing') driverMonitor.notifyPlayerInput(state.time);
       syncOverlays();
     }
   } else if (code === 'KeyR' && (state.mode === 'gameover' || state.mode === 'paused')) {
@@ -588,34 +797,77 @@ function toggleMute() {
 
 // UI Buttons
 document.getElementById('btn-start').addEventListener('click', () => {
-  if (!driverDialogAnswered) {
+  if (!driverDialogAnswered && !driverMonitor.cameraActive) {
     openDriverDialog({ startAfter: true });
     return;
   }
-  state.startGame();
-  driverMonitor.notifyPlayerInput(state.time);
-  syncOverlays();
+  startOrCalibrate('start');
 });
 document.getElementById('btn-resume').addEventListener('click', () => {
   driverMonitor.lastPauseReason = null;
   state.togglePause();
-  driverMonitor.notifyPlayerInput(state.time);
   syncOverlays();
 });
 document.getElementById('btn-restart-pause').addEventListener('click', () => {
-  driverMonitor.lastPauseReason = null;
-  state.startGame();
-  driverMonitor.notifyPlayerInput(state.time);
-  syncOverlays();
+  requestContinueOrRestart();
 });
 if (btnTitlePause) {
   btnTitlePause.addEventListener('click', () => {
     driverMonitor.lastPauseReason = null;
-    driverMonitor.stopCamera();
+    driverMonitor.stopCamera({ revertToKey: true });
+    driverMonitor.enabled = false;
     state.reset();
     state.mode = 'start';
     syncDriverMiniPanel();
     syncOverlays();
+  });
+}
+
+// On-screen Power-Up Activate button & clickable item slot
+if (btnUsePowerup) {
+  btnUsePowerup.addEventListener('click', () => {
+    if (state.mode === 'playing') {
+      state.triggerItem();
+    }
+  });
+}
+if (hudItemSlot) {
+  hudItemSlot.addEventListener('click', () => {
+    if (state.mode === 'playing') {
+      state.triggerItem();
+    }
+  });
+}
+
+// Title screen Camera toggle + KEY / HAND / HEAD selector
+if (btnTitleCamera) {
+  btnTitleCamera.addEventListener('click', async () => {
+    if (driverMonitor.cameraActive) {
+      driverMonitor.stopCamera({ revertToKey: true });
+      driverMonitor.enabled = false;
+      syncDriverMiniPanel();
+      return;
+    }
+    if (driverMiniPanel) driverMiniPanel.classList.remove('hidden');
+    try {
+      await driverMonitor.startCamera(driverVideo, { enrollNow: true });
+      driverDialogAnswered = true;
+      state.showToast('CAMERA ON · HAND/HEAD UNLOCKED', '#39ff88', 1.6);
+    } catch {
+      driverMonitor.stopCamera({ revertToKey: true });
+      driverMonitor.enabled = false;
+      state.showToast('CAMERA UNAVAILABLE', '#ff3355', 1.8);
+    }
+    syncDriverMiniPanel();
+  });
+}
+if (titleModeGroup) {
+  titleModeGroup.querySelectorAll('[data-title-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      driverMonitor.setControlMode(btn.dataset.titleMode);
+      syncControlModeUI();
+      syncPauseSettings();
+    });
   });
 }
 if (btnPauseMute) {
@@ -645,65 +897,85 @@ if (btnPauseBiome) {
 }
 if (btnPauseCamera) {
   btnPauseCamera.addEventListener('click', async () => {
-    const camOn = Boolean(driverMonitor.enabled && driverMonitor.mode === 'camera' && driverMonitor.cameraActive);
+    const camOn = Boolean(driverMonitor.enabled && driverMonitor.cameraActive);
     if (camOn) {
-      driverMonitor.stopCamera();
+      driverMonitor.stopCamera({ revertToKey: true });
       driverMonitor.statusLabel = 'CAM OFF';
       syncDriverMiniPanel();
       syncPauseSettings();
       return;
     }
+    if (driverMiniPanel) driverMiniPanel.classList.remove('hidden');
     try {
       await driverMonitor.startCamera(driverVideo, { enrollNow: !driverMonitor.storedProfile });
-      driverMonitor.isLooking = true;
-      driverMonitor.unresponsiveTimer = 0;
-      driverMonitor.consecutiveTimeouts = 0;
-      driverMonitor.postTenSecActive = false;
-      driverMonitor.postTenSecTimer = 0;
-      driverMonitor.statusLabel = 'LIVE CAM ACTIVE';
-      state.showToast('CAMERA ON', '#39ff88', 1.2);
+      state.showToast('CAMERA ON · HAND/HEAD UNLOCKED', '#39ff88', 1.4);
     } catch {
+      driverMonitor.stopCamera({ revertToKey: true });
       state.showToast('CAMERA UNAVAILABLE', '#ff3355', 1.8);
     }
     syncDriverMiniPanel();
     syncPauseSettings();
   });
 }
-if (btnPauseDriver) {
-  btnPauseDriver.addEventListener('click', () => {
-    openDriverDialog({ startAfter: false });
+if (btnPauseCalibrate) {
+  btnPauseCalibrate.addEventListener('click', () => {
+    if (driverMonitor.needsCalibration()) {
+      openCalibrationOverlay('pause');
+    }
   });
 }
 document.getElementById('btn-restart').addEventListener('click', () => {
   requestContinueOrRestart();
 });
 
+if (continueModeGroup) {
+  continueModeGroup.querySelectorAll('[data-continue-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedContinueMode = btn.dataset.continueMode;
+      syncControlModeUI();
+    });
+  });
+}
+
 if (btnCamKeepOn) {
   btnCamKeepOn.addEventListener('click', async () => {
     cameraContinueDialogOpen = false;
     driverMonitor.lastPauseReason = null;
     driverMonitor.lastRoundEndReason = null;
-    driverMonitor.unresponsiveTimer = 0;
-    driverMonitor.consecutiveTimeouts = 0;
-    driverMonitor.postTenSecActive = false;
-    driverMonitor.postTenSecTimer = 0;
-    if (driverMonitor.mode === 'camera') {
-      try {
-        await driverMonitor.startCamera(driverVideo, { enrollNow: !driverMonitor.storedProfile });
-        driverMonitor.isLooking = true;
-        driverMonitor.statusLabel = 'LIVE CAM ACTIVE';
-      } catch {
-        state.showToast('CAMERA UNAVAILABLE', '#ff3355', 2.0);
-      }
-    } else if (driverMonitor.mode === 'bust') {
-      driverMonitor.cameraActive = true;
-      driverMonitor.setSimulatedLookAway(false);
-      driverMonitor.statusLabel = 'TEST BUST ACTIVE';
+    if (driverMiniPanel) driverMiniPanel.classList.remove('hidden');
+    try {
+      await driverMonitor.startCamera(driverVideo, { enrollNow: !driverMonitor.storedProfile });
+      driverMonitor.setControlMode(selectedContinueMode);
+    } catch {
+      driverMonitor.stopCamera({ revertToKey: true });
+      state.showToast('CAMERA UNAVAILABLE · KEY MODE', '#ff3355', 2.0);
     }
-    state.startGame();
-    driverMonitor.notifyPlayerInput(state.time);
+    startOrCalibrate('start');
+  });
+}
+
+if (btnCalibKeyMode) {
+  btnCalibKeyMode.addEventListener('click', () => {
+    const action = calibrationAction;
+    driverMonitor.setControlMode('key');
+    closeCalibrationOverlay();
+    if (action === 'resume') {
+      driverMonitor.lastPauseReason = null;
+      state.mode = 'playing';
+    } else if (action === 'pause') {
+      syncPauseSettings();
+    } else {
+      state.startGame();
+    }
     syncDriverMiniPanel();
     syncOverlays();
+    state.showToast('SWITCHED TO KEY MODE', '#00f5ff', 1.4);
+  });
+}
+
+if (btnCalibCancel) {
+  btnCalibCancel.addEventListener('click', () => {
+    closeCalibrationOverlay();
   });
 }
 
@@ -716,11 +988,10 @@ if (btnCamTurnOff) {
     driverMonitor.consecutiveTimeouts = 0;
     driverMonitor.postTenSecActive = false;
     driverMonitor.postTenSecTimer = 0;
-    driverMonitor.stopCamera();
+    driverMonitor.stopCamera({ revertToKey: true });
     driverMonitor.enabled = false;
-    driverMonitor.statusLabel = 'DISABLED';
+    driverMonitor.statusLabel = 'CAM OFF';
     state.startGame();
-    driverMonitor.notifyPlayerInput(state.time);
     syncDriverMiniPanel();
     syncOverlays();
   });
@@ -731,7 +1002,6 @@ if (btnPauseCorner) {
     if (state.mode === 'playing' || state.mode === 'paused') {
       if (state.mode === 'paused') driverMonitor.lastPauseReason = null;
       state.togglePause();
-      if (state.mode === 'playing') driverMonitor.notifyPlayerInput(state.time);
       syncOverlays();
     }
   });
@@ -745,32 +1015,32 @@ if (btnOpenDriverDialog) {
   btnOpenDriverDialog.addEventListener('click', () => openDriverDialog({ startAfter: true }));
 }
 
-if (btnRandomizeBust) {
-  btnRandomizeBust.addEventListener('click', () => {
-    dialogPreviewMode = 'bust';
-    driverMonitor.stopCamera();
-    driverMonitor.randomizeBust();
-    if (dialogCameraPreview) dialogCameraPreview.classList.add('hidden');
-    if (bustPreviewCanvas) bustPreviewCanvas.classList.remove('hidden');
-    if (driverDialogBadge) driverDialogBadge.textContent = 'DRIVER PRESENCE • TEST BUST MODE';
-    if (driverSourceVal) driverSourceVal.textContent = 'RANDOM TEST BUST';
-    if (bustFeatureSummary) bustFeatureSummary.textContent = `112D VECTOR · SEED #${driverMonitor.bustSpec.seed % 10000}`;
-    renderBustToCanvas(bustPreviewCanvas, driverMonitor.bustSpec, { time: state.time, lookAway: false, scanline: true });
+if (dialogModeGroup) {
+  dialogModeGroup.querySelectorAll('[data-dialog-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      driverMonitor.setControlMode(btn.dataset.dialogMode);
+      syncControlModeUI();
+      syncPauseSettings();
+    });
   });
 }
 
 if (btnDialogUseCam) {
   btnDialogUseCam.addEventListener('click', async () => {
     if (driverDialogError) driverDialogError.classList.add('hidden');
+    if (driverMonitor.cameraActive) {
+      driverMonitor.stopCamera({ revertToKey: true });
+      syncControlModeUI();
+      return;
+    }
+    if (dialogCameraPlaceholder) dialogCameraPlaceholder.classList.add('hidden');
+    if (dialogCameraPreview) dialogCameraPreview.classList.remove('hidden');
     try {
       await driverMonitor.startCamera(dialogCameraPreview, { enrollNow: false });
-      dialogPreviewMode = 'camera';
-      if (bustPreviewCanvas) bustPreviewCanvas.classList.add('hidden');
-      if (dialogCameraPreview) dialogCameraPreview.classList.remove('hidden');
-      if (driverDialogBadge) driverDialogBadge.textContent = 'DRIVER PRESENCE • LIVE CAMERA';
-      if (driverSourceVal) driverSourceVal.textContent = 'LIVE WEBCAM FEED';
-      if (bustFeatureSummary) bustFeatureSummary.textContent = '112D LIVE FEATURE CAPTURE';
+      syncControlModeUI();
     } catch (err) {
+      if (dialogCameraPreview) dialogCameraPreview.classList.add('hidden');
+      if (dialogCameraPlaceholder) dialogCameraPlaceholder.classList.remove('hidden');
       if (driverDialogError) {
         driverDialogError.textContent = `Camera unavailable: ${err.message || err}`;
         driverDialogError.classList.remove('hidden');
@@ -783,39 +1053,34 @@ if (btnDriverYes) {
   btnDriverYes.addEventListener('click', async () => {
     driverDialogAnswered = true;
     sound.unlock();
-    if (dialogPreviewMode === 'camera') {
-      try {
-        await driverMonitor.startCamera(driverVideo, { enrollNow: true });
-        state.showToast('LIVE DRIVER FEATURES STORED', '#39ff88', 1.6);
-      } catch (err) {
-        if (driverDialogError) {
-          driverDialogError.textContent = `Camera error: ${err.message || err}`;
-          driverDialogError.classList.remove('hidden');
-        }
-        return;
+    const chosenMode = driverMonitor.controlMode;
+    if (driverMiniPanel) driverMiniPanel.classList.remove('hidden');
+    try {
+      await driverMonitor.startCamera(driverVideo, { enrollNow: true, reuseStream: true });
+      driverMonitor.setControlMode(chosenMode);
+      state.showToast(`CAMERA ON · ${CONTROL_MODE_META[driverMonitor.controlMode].label} MODE`, '#39ff88', 1.6);
+    } catch (err) {
+      driverMonitor.stopCamera({ revertToKey: true });
+      if (driverDialogError) {
+        driverDialogError.textContent = `Camera error: ${err.message || err}`;
+        driverDialogError.classList.remove('hidden');
       }
-    } else {
-      driverMonitor.enrollFromBust(bustPreviewCanvas);
-      state.showToast('TEST BUST FEATURES STORED', '#39ff88', 1.6);
+      return;
     }
 
     closeDriverDialog();
     if (startRaceAfterDialog || state.mode === 'start') {
-      state.startGame();
+      startOrCalibrate('start');
     } else if (state.mode === 'paused') {
-      driverMonitor.lastPauseReason = null;
-      state.mode = 'playing';
+      startOrCalibrate('resume');
     }
-    driverMonitor.notifyPlayerInput(state.time);
-    syncDriverMiniPanel();
-    syncOverlays();
   });
 }
 
 if (btnDriverNo) {
   btnDriverNo.addEventListener('click', () => {
     driverDialogAnswered = true;
-    driverMonitor.stopCamera();
+    driverMonitor.stopCamera({ revertToKey: true });
     driverMonitor.enabled = false;
     closeDriverDialog();
     if (startRaceAfterDialog && state.mode === 'start') {
@@ -826,40 +1091,27 @@ if (btnDriverNo) {
   });
 }
 
-if (btnSimLookaway) {
-  btnSimLookaway.addEventListener('click', () => {
-    if (driverMonitor.mode !== 'bust') return;
-    if (!driverMonitor.cameraActive) {
-      driverMonitor.cameraActive = true;
-      driverMonitor.setSimulatedLookAway(false);
-    } else {
-      driverMonitor.setSimulatedLookAway(!driverMonitor.simulatedLookAway);
-    }
-    syncDriverMiniPanel();
+if (btnRecenterGesture) {
+  btnRecenterGesture.addEventListener('click', () => {
+    driverMonitor.recenterBaseline();
+    state.showToast('NEUTRAL POSE RECENTERED', '#00f5ff', 1.2);
   });
 }
 
 if (btnSwitchCamera) {
   btnSwitchCamera.addEventListener('click', async () => {
-    if (!driverMonitor.cameraActive && driverMonitor.mode === 'bust') {
-      // Re-arm virtual bust feed
-      driverMonitor.cameraActive = true;
-      driverMonitor.setSimulatedLookAway(false);
-      driverMonitor.statusLabel = 'TEST BUST ACTIVE';
-      syncDriverMiniPanel();
-      return;
-    }
-    if (driverMonitor.mode === 'camera' && driverMonitor.cameraActive) {
-      driverMonitor.stopCamera();
+    if (driverMonitor.cameraActive) {
+      driverMonitor.stopCamera({ revertToKey: true });
       driverMonitor.statusLabel = 'CAM OFF';
       syncDriverMiniPanel();
       return;
     }
+    if (driverMiniPanel) driverMiniPanel.classList.remove('hidden');
     try {
       await driverMonitor.startCamera(driverVideo, { enrollNow: true });
-      state.showToast('LIVE CAMERA GUARD ACTIVE', '#39ff88', 1.6);
+      state.showToast('LIVE CAMERA ACTIVE', '#39ff88', 1.6);
       syncDriverMiniPanel();
-    } catch (err) {
+    } catch {
       state.showToast('CAMERA ACCESS DENIED', '#ff3355', 2.0);
     }
   });
@@ -946,6 +1198,10 @@ function updateHUD(fpsVal) {
     hudItemName.textContent = info.name;
     hudItemName.style.color = info.color;
     hudItemSlot.classList.add('has-item');
+    if (btnUsePowerup) {
+      btnUsePowerup.classList.add('has-item');
+      btnUsePowerup.textContent = `${info.icon} USE ${info.name}`;
+    }
     if (hudItemQueue) {
       const below = stack.slice(0, -1).reverse().slice(0, 4).map((id) => (ITEM_TYPES[id] ? ITEM_TYPES[id].icon : ''));
       hudItemQueue.textContent = below.join('');
@@ -955,6 +1211,10 @@ function updateHUD(fpsVal) {
     hudItemName.textContent = 'EMPTY';
     hudItemName.style.color = '';
     hudItemSlot.classList.remove('has-item');
+    if (btnUsePowerup) {
+      btnUsePowerup.classList.remove('has-item');
+      btnUsePowerup.textContent = '⚡ USE ITEM';
+    }
     if (hudItemQueue) hudItemQueue.textContent = '';
   }
 
@@ -1055,6 +1315,14 @@ function updateHUD(fpsVal) {
       driverWarningBanner.classList.toggle('is-warn', wb.severity === 'warn');
     }
   }
+  if (driverCamNotice) {
+    const cn = driverMonitor.cameraNotice;
+    const visible = Boolean(cn && cn.timer > 0);
+    driverCamNotice.classList.toggle('hidden', !visible);
+    if (visible) {
+      driverCamNotice.textContent = cn.text;
+    }
+  }
 
   if (state.mode !== lastMode) {
     lastMode = state.mode;
@@ -1065,20 +1333,81 @@ function updateHUD(fpsVal) {
 let lastTime = performance.now();
 lastHudUpdateMs = lastTime;
 
+const effectiveInput = { left: false, right: false, drift: false, steerValue: null };
+
+const gestureCallbacks = {
+  onPowerUp: () => {
+    if (state.mode === 'playing') state.triggerItem();
+  },
+  onPause: (reason) => {
+    if (state.mode === 'playing') {
+      driverMonitor.lastPauseReason = reason || 'PAUSED BY GESTURE.';
+      state.mode = 'paused';
+      syncOverlays();
+    }
+  },
+  onToggleBbox: () => {
+    state.toggleNpcBoundingBoxes();
+    syncBboxButton();
+  },
+};
+
 function loop(now) {
   const dt = (now - lastTime) / 1000;
   lastTime = now;
   fpsFrameCount++;
 
-  state.update(dt, input);
-  driverMonitor.update(dt, state, input, miniBustCanvas);
-  if (driverDialogOpen && dialogPreviewMode === 'bust' && bustPreviewCanvas) {
-    renderBustToCanvas(bustPreviewCanvas, driverMonitor.bustSpec, {
-      time: now * 0.001,
-      lookAway: false,
-      scanline: true,
-    });
+  if (calibrationOpen) {
+    const calib = driverMonitor.updateCalibration(dt);
+    if (calibStatusText) {
+      calibStatusText.textContent = calib.status;
+      calibStatusText.classList.toggle('is-straight', calib.straight);
+    }
+    if (calibPreviewFrame) calibPreviewFrame.classList.toggle('is-straight', calib.straight);
+    const pct = Math.round(calib.progress * 100);
+    if (calibProgressFill) calibProgressFill.style.width = `${pct}%`;
+    if (calibProgressPct) calibProgressPct.textContent = `${pct}%`;
+    driverMonitor.drawTrackingOverlay(calibVideoOverlay);
+
+    if (calib.done) {
+      const action = calibrationAction;
+      closeCalibrationOverlay();
+      if (action === 'resume') {
+        driverMonitor.lastPauseReason = null;
+        state.mode = 'playing';
+      } else if (action === 'pause') {
+        syncPauseSettings();
+      } else {
+        state.startGame();
+      }
+      syncDriverMiniPanel();
+      syncOverlays();
+      state.showToast('CALIBRATED · STRAIGHT LOCKED', '#39ff88', 1.6);
+    }
+  } else {
+    driverMonitor.update(dt, state, gestureCallbacks);
   }
+
+  // Draw live MediaPipe hand/head tracking overlays on whichever preview is visible
+  if (driverMonitor.cameraActive && !calibrationOpen) {
+    if (driverMiniPanel && !driverMiniPanel.classList.contains('hidden')) {
+      driverMonitor.drawTrackingOverlay(driverVideoOverlay);
+    }
+    if (state.mode === 'start' && !driverDialogOpen && titleVideoWrap && !titleVideoWrap.classList.contains('hidden')) {
+      driverMonitor.drawTrackingOverlay(titleVideoOverlay);
+    }
+    if (driverDialogOpen && dialogCameraPreview && !dialogCameraPreview.classList.contains('hidden')) {
+      driverMonitor.drawTrackingOverlay(dialogVideoOverlay);
+    }
+  }
+
+  const useGestureSteer = driverMonitor.cameraActive && driverMonitor.controlMode !== 'key';
+  effectiveInput.left = useGestureSteer ? driverMonitor.gestureSteer.left : input.left;
+  effectiveInput.right = useGestureSteer ? driverMonitor.gestureSteer.right : input.right;
+  effectiveInput.steerValue = useGestureSteer ? driverMonitor.gestureSteer.value : null;
+  effectiveInput.drift = input.drift;
+
+  state.update(dt, effectiveInput);
   pipeline.tickScroll(state);
   renderer3d.render(state);
   cornerViews.render(state);

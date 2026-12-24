@@ -557,6 +557,7 @@ export class GameState {
       vy: 0,
       speed: 48,
       steerAngle: 0,
+      steerLockedStraight: false,
       driftDir: 0,
       driftCharge: 0,
       driftTier: 0,
@@ -1064,7 +1065,8 @@ export class GameState {
         const curve = trackCurveAt(simZ);
         const driftBias = p.driftDir * 0.42;
         const steerLead = p.steerAngle * 0.72;
-        const desiredVx = steerLead + driftBias - curve * (p.speed / 135) * 0.34;
+        const curvePull = p.steerLockedStraight ? 0 : curve * (p.speed / 135) * 0.34;
+        const desiredVx = steerLead + driftBias - curvePull;
         // Blend current velocity smoothly toward projected steering/drift vector
         simVx += (desiredVx - simVx) * Math.min(1, dtStep * 3.0);
         simX = Math.max(-2.2, Math.min(2.2, simX + simVx * dtStep));
@@ -1155,9 +1157,18 @@ export class GameState {
       }
     }
 
-    // Steering input
-    const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    p.steerAngle += (steerInput - p.steerAngle) * Math.min(1, clampedDt * 12);
+    // Steering input (supports binary keyboard OR high-speed analog hand/head steering)
+    const hasAnalog = typeof input.steerValue === 'number';
+    const steerInput = hasAnalog
+      ? Math.max(-1.45, Math.min(1.45, input.steerValue))
+      : (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const isStraightGesture = hasAnalog && steerInput === 0 && !input.drift;
+    const steerSnap = hasAnalog ? 20 : 12;
+    if (isStraightGesture) {
+      p.steerAngle = 0;
+    } else {
+      p.steerAngle += (steerInput - p.steerAngle) * Math.min(1, clampedDt * steerSnap);
+    }
 
     // Go-Kart Drifting & 3-Tier Mini-Turbo
     const wantsDrift = input.drift && !p.airborne;
@@ -1171,7 +1182,8 @@ export class GameState {
         }
       }
       if (p.driftDir !== 0) {
-        const leanFactor = (steerInput === p.driftDir ? 1.35 : steerInput === 0 ? 0.85 : 0.45) * chassis.driftMult;
+        const steerSign = Math.abs(steerInput) > 0.12 ? Math.sign(steerInput) : 0;
+        const leanFactor = (steerSign === p.driftDir ? 1.35 : steerSign === 0 ? 0.85 : 0.45) * chassis.driftMult;
         p.driftCharge += clampedDt * leanFactor;
 
         const prevTier = p.driftTier;
@@ -1232,8 +1244,16 @@ export class GameState {
     const curve = trackCurveAt(p.z);
     const steerAuthority = (p.driftDir !== 0 ? 1.85 : 1.55) * chassis.steerMult;
     const driftBias = p.driftDir * 0.52;
-    const targetVx = (steerInput * steerAuthority + driftBias) - curve * (p.speed / 120) * 0.42;
-    p.vx += (targetVx - p.vx) * Math.min(1, clampedDt * 10);
+    // When hands/head are straight (neutral camera steering), keep the vehicle moving straight
+    // without lateral drift caused by road curvature.
+    p.steerLockedStraight = hasAnalog && steerInput === 0 && p.driftDir === 0;
+    const curvePull = p.steerLockedStraight ? 0 : curve * (p.speed / 120) * 0.42;
+    const targetVx = (steerInput * steerAuthority + driftBias) - curvePull;
+    const lateralResponse = hasAnalog ? 16 : 10;
+    p.vx += (targetVx - p.vx) * Math.min(1, clampedDt * lateralResponse);
+    if (p.steerLockedStraight && Math.abs(p.vx) < 0.015) {
+      p.vx = 0;
+    }
     p.x += p.vx * clampedDt;
 
     // Player is free to drive off-road onto the unpaved neon shoulders (soft outer boundary at ±2.25)

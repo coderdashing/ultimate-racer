@@ -1503,11 +1503,11 @@ kbd {
 
 .driver-mini-media {
   position: relative;
-  width: 68px;
-  height: 68px;
+  width: 96px;
+  height: 72px;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(0, 245, 255, 0.45);
+  border: 1.5px solid rgba(0, 245, 255, 0.6);
   background: #05020f;
   flex-shrink: 0;
 }
@@ -1517,6 +1517,7 @@ kbd {
   height: 100%;
   object-fit: cover;
   display: block;
+  transform: scaleX(-1);
 }
 
 .driver-cam-off-badge {
@@ -1622,6 +1623,138 @@ kbd {
   to { transform: translateX(-50%) scale(1.03); }
 }
 
+/* Dedicated Temporary Camera Auto-Off Notice */
+.driver-cam-notice {
+  position: absolute;
+  top: 164px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 29;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: clamp(11px, 1.05vw, 14px);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #fff6d6;
+  background: rgba(28, 16, 4, 0.92);
+  border: 1.5px solid var(--neon-gold);
+  box-shadow: 0 0 22px rgba(255, 212, 59, 0.45);
+  pointer-events: none;
+}
+
+/* On-Screen Control Mode Indicator Icon (KEY / HAND / HEAD) */
+.control-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--neon-cyan);
+  background: var(--panel-bg);
+  border: 1.5px solid rgba(0, 245, 255, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+.control-mode-badge.mode-hand {
+  color: var(--neon-lime);
+  border-color: var(--neon-lime);
+  box-shadow: 0 0 12px rgba(57, 255, 136, 0.35);
+}
+
+.control-mode-badge.mode-head {
+  color: var(--neon-magenta);
+  border-color: var(--neon-magenta);
+  box-shadow: 0 0 12px rgba(255, 43, 214, 0.35);
+}
+
+.control-mode-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* On-screen Power-Up Activate Button */
+.powerup-action-btn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 11px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 212, 59, 0.45);
+  color: var(--text-dim);
+}
+
+.powerup-action-btn.has-item {
+  color: #05020f;
+  background: var(--neon-gold);
+  border-color: var(--neon-gold);
+  box-shadow: 0 0 16px rgba(255, 212, 59, 0.55);
+}
+
+.item-slot {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Title Screen & Dialog Camera / Control Mode Selectors */
+.title-camera-bar {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(0, 245, 255, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.title-cam-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.title-mode-note,
+.title-gesture-hint,
+.driver-gesture-guide {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.dialog-cam-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--text-dim);
+  background: radial-gradient(circle at center, rgba(0, 245, 255, 0.08), rgba(5, 2, 15, 0.95));
+}
+
+.continue-mode-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(0, 245, 255, 0.25);
+}
+
 /* Driver Presence Confirmation Dialog */
 .modal-driver {
   width: min(620px, 92vw);
@@ -1646,6 +1779,7 @@ kbd {
 }
 
 .driver-preview-frame {
+  position: relative;
   width: 196px;
   height: 196px;
   border-radius: 12px;
@@ -1662,6 +1796,36 @@ kbd {
   height: 100%;
   object-fit: cover;
   display: block;
+  transform: scaleX(-1);
+}
+
+.title-video-wrap {
+  position: relative;
+  width: 160px;
+  height: 108px;
+  margin: 4px auto 2px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid var(--neon-cyan);
+  box-shadow: 0 0 16px rgba(0, 245, 255, 0.3);
+  background: #05020f;
+}
+
+.video-track-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.title-camera-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scaleX(-1);
 }
 
 .driver-preview-meta {
@@ -1704,4 +1868,78 @@ kbd {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--neon-red);
+}
+
+/* Straight-Pose Start Calibration Dialog */
+.modal-calibration {
+  width: min(560px, 92vw);
+}
+
+.calib-preview-wrap {
+  gap: 18px;
+}
+
+.calib-preview-frame {
+  width: 220px;
+  height: 165px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.calib-preview-frame.is-straight {
+  border-color: var(--neon-lime);
+  box-shadow: 0 0 26px rgba(57, 255, 136, 0.48);
+}
+
+.calib-status-col {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+.calib-status-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--neon-gold);
+  min-height: 34px;
+  line-height: 1.4;
+}
+
+.calib-status-text.is-straight {
+  color: var(--neon-lime);
+}
+
+.calib-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.calib-progress-bg {
+  flex: 1;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(0, 245, 255, 0.3);
+  overflow: hidden;
+}
+
+.calib-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--neon-cyan), var(--neon-lime));
+  box-shadow: 0 0 12px rgba(57, 255, 136, 0.65);
+  transition: width 0.08s linear;
+}
+
+.calib-progress-pct {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--neon-cyan);
+  min-width: 34px;
+  text-align: right;
 }
