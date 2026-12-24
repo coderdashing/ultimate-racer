@@ -648,6 +648,8 @@ export class DriverMonitor {
     this.gestureSteer = { left: false, right: false, value: 0 };
     this.gestureCooldowns = { powerup: 0, pause: 0, bbox: 0 };
     this.lastGestureLabel = '';
+    this.detectedHandCount = 0;
+    this.noHandsTimer = 0;
 
     // Straight-pose start calibration state
     this.calibrating = false;
@@ -714,6 +716,8 @@ export class DriverMonitor {
     this.gestureSteer.left = false;
     this.gestureSteer.right = false;
     this.gestureSteer.value = 0;
+    this.detectedHandCount = 0;
+    this.noHandsTimer = 0;
   }
 
   needsCalibration() {
@@ -734,6 +738,8 @@ export class DriverMonitor {
     this.gestureSteer.left = false;
     this.gestureSteer.right = false;
     this.gestureSteer.value = 0;
+    this.detectedHandCount = 0;
+    this.noHandsTimer = 0;
   }
 
   cancelCalibration() {
@@ -1362,6 +1368,7 @@ export class DriverMonitor {
       this.gestureSteer.right = false;
       this.gestureSteer.value = 0;
       this.barYawDeg = 0;
+      this.detectedHandCount = 0;
       this.lastTrackOverlay = null;
       return;
     }
@@ -1387,6 +1394,7 @@ export class DriverMonitor {
         const { left, right } = res;
 
         if (left && right) {
+          this.detectedHandCount = 2;
           this.regripHoldTimer = 0.35;
           this.hadTwoHands = true;
           this.oneHandHoldTimer = 0;
@@ -1461,6 +1469,7 @@ export class DriverMonitor {
             }
           }
         } else if (left || right) {
+          this.detectedHandCount = 1;
           // Removing one hand grip toggles NPC bounding boxes immediately
           if (this.hadTwoHands && canTrigger && this.gestureCooldowns.bbox <= 0) {
             this.hadTwoHands = false;
@@ -1475,6 +1484,7 @@ export class DriverMonitor {
             this.smoothedHandSteer *= 0.72;
           }
         } else {
+          this.detectedHandCount = 0;
           // If user pushed hands down out of the bottom of the frame mid-pulse, still trigger Pause
           if (
             canTrigger &&
@@ -1640,6 +1650,7 @@ export class DriverMonitor {
       let steerSignal = 0;
 
       if (hasBothHands) {
+        this.detectedHandCount = 2;
         this.regripHoldTimer = 0.35;
         this.hadTwoHands = true;
         this.oneHandHoldTimer = 0;
@@ -1671,6 +1682,7 @@ export class DriverMonitor {
         steerSignal = Math.max(-1.45, Math.min(1.45, steerSignal));
         this.smoothedHandSteer += (steerSignal - this.smoothedHandSteer) * 0.88;
       } else if (snap.leftY !== null || snap.rightY !== null) {
+        this.detectedHandCount = 1;
         if (this.hadTwoHands && canTrigger && this.gestureCooldowns.bbox <= 0) {
           this.hadTwoHands = false;
           this.oneHandHoldTimer = 0;
@@ -1684,6 +1696,7 @@ export class DriverMonitor {
           this.smoothedHandSteer *= 0.72;
         }
       } else {
+        this.detectedHandCount = 0;
         if (
           canTrigger &&
           this.handVertPulse.phase === 'pos' &&
@@ -1847,6 +1860,7 @@ export class DriverMonitor {
 
     if (state.mode !== 'playing') {
       this.warningBanner.active = false;
+      this.noHandsTimer = 0;
       // Keep live tracking overlays updated on Title Screen & Camera Setup dialog without firing actions
       if (this.enabled && this.cameraActive && this.controlMode !== 'key') {
         this.updateGestures(clampedDt, state, callbacks, { allowActions: false });
@@ -1864,6 +1878,8 @@ export class DriverMonitor {
       this.warningBanner.active = false;
       this.unresponsiveTimer = 0;
       this.consecutiveTimeouts = 0;
+      this.noHandsTimer = 0;
+      this.detectedHandCount = 0;
       this.statusLabel = 'CAM OFF';
       return;
     }
@@ -1937,6 +1953,59 @@ export class DriverMonitor {
       }
     } else {
       this.warningBanner.active = false;
+    }
+
+    // 1b. Hand-mode hand visibility check:
+    //     - 1 hand missing -> warning banner & beep
+    //     - 0 hands visible -> escalating warning + 5s countdown, then switch to KEY mode (no pause)
+    const inHandMode = this.cameraActive && this.controlMode === 'hand';
+    if (!inHandMode || this.detectedHandCount === 2) {
+      this.noHandsTimer = 0;
+    } else if (this.detectedHandCount === 1) {
+      this.noHandsTimer = 0;
+      if (!this.warningBanner.active) {
+        this.warningBanner = {
+          active: true,
+          text: '⚠ ONLY 1 HAND RECOGNIZED — SHOW BOTH HANDS!',
+          severity: 'warn',
+          hazard: null,
+        };
+      }
+      if (state.time - this.lastBeepTime >= 0.85) {
+        this.lastBeepTime = state.time;
+        if (this.sound && typeof this.sound.playWarning === 'function') {
+          this.sound.playWarning(false);
+        }
+      }
+    } else if (this.detectedHandCount === 0) {
+      this.noHandsTimer += clampedDt;
+      const remaining = Math.max(0, 5.0 - this.noHandsTimer);
+      const severity = remaining < 2.0 ? 'critical' : 'warn';
+      if (!this.warningBanner.active || severity === 'critical') {
+        this.warningBanner = {
+          active: true,
+          text: `⚠ NO HANDS VISIBLE — SWITCHING TO KEY MODE IN ${remaining.toFixed(1)}s`,
+          severity,
+          hazard: null,
+        };
+      }
+      if (state.time - this.lastBeepTime >= 0.85) {
+        this.lastBeepTime = state.time;
+        if (this.sound && typeof this.sound.playWarning === 'function') {
+          this.sound.playWarning(severity === 'critical');
+        }
+      }
+      if (this.noHandsTimer >= 5.0 && state.mode === 'playing') {
+        this.noHandsTimer = 0;
+        this.setControlMode('key');
+        this.warningBanner.active = false;
+        this.statusLabel = 'NO HANDS · KEY MODE';
+        this.cameraNotice = {
+          text: 'NO HANDS VISIBLE (5s) · SWITCHED TO KEY MODE',
+          timer: 4.0,
+        };
+        state.showToast('NO HANDS (5s) · SWITCHED TO KEY MODE', '#ffd43b', 2.4);
+      }
     }
 
     // 2. Five-second camera-only non-response escalation:
@@ -2033,9 +2102,15 @@ export class DriverMonitor {
         const dir = this.gestureSteer.left ? '←' : this.gestureSteer.right ? '→' : '●';
         this.statusLabel = `HEAD[${tag}] ${dir} (${this.gestureSteer.value.toFixed(2)}x)`;
       } else if (this.controlMode === 'hand') {
-        const dir = this.gestureSteer.left ? '←' : this.gestureSteer.right ? '→' : '●';
-        const kind = this.lastGestureLabel === 'HANDLEBAR' ? `BAR ${this.barYawDeg}°` : 'WHEEL';
-        this.statusLabel = `${kind}[${tag}] ${dir} (${this.gestureSteer.value.toFixed(2)}x)`;
+        if (this.detectedHandCount === 0 && this.noHandsTimer > 0) {
+          this.statusLabel = `NO HANDS · KEY IN ${Math.max(0, 5.0 - this.noHandsTimer).toFixed(1)}s`;
+        } else if (this.detectedHandCount === 1) {
+          this.statusLabel = '1 HAND MISSING · SHOW BOTH';
+        } else {
+          const dir = this.gestureSteer.left ? '←' : this.gestureSteer.right ? '→' : '●';
+          const kind = this.lastGestureLabel === 'HANDLEBAR' ? `BAR ${this.barYawDeg}°` : 'WHEEL';
+          this.statusLabel = `${kind}[${tag}] ${dir} (${this.gestureSteer.value.toFixed(2)}x)`;
+        }
       } else {
         this.statusLabel = `DRIVER MATCH ${Math.round(this.matchScore * 100)}%`;
       }

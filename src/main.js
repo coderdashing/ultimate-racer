@@ -465,9 +465,15 @@ function syncDriverMiniPanel() {
   const active = driverMonitor.enabled;
   driverMiniPanel.classList.toggle('hidden', !active);
 
+  const handWarn =
+    driverMonitor.cameraActive &&
+    driverMonitor.controlMode === 'hand' &&
+    (driverMonitor.detectedHandCount === 1 || driverMonitor.noHandsTimer > 0);
+  const hasWarn = !driverMonitor.isLooking || driverMonitor.unresponsiveTimer > 0 || handWarn;
+
   if (btnDriverGuard) {
-    btnDriverGuard.classList.toggle('is-active', active && driverMonitor.cameraActive && driverMonitor.isLooking);
-    btnDriverGuard.classList.toggle('is-warn', active && (!driverMonitor.isLooking || driverMonitor.unresponsiveTimer > 0));
+    btnDriverGuard.classList.toggle('is-active', active && driverMonitor.cameraActive && driverMonitor.isLooking && !handWarn);
+    btnDriverGuard.classList.toggle('is-warn', active && hasWarn);
     if (driverGuardLabel) {
       driverGuardLabel.textContent = active
         ? driverMonitor.cameraActive
@@ -491,7 +497,7 @@ function syncDriverMiniPanel() {
 
   if (driverMiniStatus) {
     driverMiniStatus.textContent = driverMonitor.statusLabel;
-    driverMiniStatus.classList.toggle('is-warn', !driverMonitor.isLooking || driverMonitor.unresponsiveTimer > 0);
+    driverMiniStatus.classList.toggle('is-warn', hasWarn);
     driverMiniStatus.classList.toggle('is-idle', !driverMonitor.cameraActive);
   }
 
