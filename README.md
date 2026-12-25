@@ -1,6 +1,6 @@
 # NEON KART INFINITY
 
-A neon 3D infinite racing game combining classic **go-kart** mechanics (drifting, 3-tier mini-turbos, item boxes, power-ups, boost pads, ramps, rival karts, and coins) with the **infinite racing** genre (endless procedural curved & undulating highway, escalating speed tiers, near-miss combos, and high-score survival) — playable with **keyboard**, **hand gestures**, or **head tracking** running locally in your browser.
+A neon 3D infinite racing game combining classic **go-kart** mechanics (drifting, 3-tier mini-turbos, item boxes, power-ups, boost pads, ramps, rival karts, and coins) with the **infinite racing** genre (endless procedural curved & undulating highway, escalating speed tiers, near-miss combos, and high-score survival) — playable with **keyboard**, **hand gestures**, or **head tracking** running locally in your browser
 
 ## Gameplay Demos
 
@@ -76,3 +76,38 @@ Then open `http://localhost:8080` in a modern desktop browser with WebGL2 (Chrom
 - `src/customizationPipeline.js` — Future AI/API customization slot registry and fine-print disclaimer manager.
 - `src/audio.js` — Procedural Web Audio API synthesizer for engine pitch, drift hum, boosts, items, coins, warnings, and collisions.
 - `src/main.js` — Main `requestAnimationFrame` loop, input handling, calibration gate, runtime health checks, HiDPI resize management, and HUD/debug updates.
+
+## Engineering Challenges & Design Decisions
+### Real-Time Computer Vision and Rendering
+
+Integrating multiple camera-based recognition modes alongside a continuously rendered 3D environment introduced performance constraints. Computer vision inference and graphics rendering compete for available computing resources, making consistent frame rates difficult to maintain as additional recognition functionality is enabled.
+
+To address this, the application monitors rendering performance and inference timing through its telemetry system. This makes it possible to observe how additional recognition functionality affects the overall experience.
+
+### Gesture Recognition and Calibration
+
+Hand and head movements do not provide a naturally consistent steering reference. The application therefore requires a neutral-pose calibration before gameplay in camera-controlled modes.
+
+Hand tracking also distinguishes between steering-wheel and handlebar-like hand positions, allowing different physical gestures to produce appropriate steering inputs.
+
+### Runtime Reliability and Recovery
+
+Camera-based controls introduce failure conditions that conventional keyboard controls do not have. These include camera permission denial, loss of tracking, and inconsistent recognition.
+
+The application incorporates tracking-loss timers, user notifications, keyboard fallback, and pause or refresh recommendations to handle these situations.
+
+It also performs runtime movement checks to identify problems affecting the player vehicle, NPCs, and power-ups.
+
+### Performance and Resource Trade-offs
+
+An important lesson from development was that additional features should not be evaluated independently of the systems already running.
+
+Adding recognition functionality can reduce the resources available for rendering and other processing tasks. Consequently, feature quality, inference frequency, and overall responsiveness must be considered together.
+
+When additional functionality compromises the experience beyond an acceptable level, reducing its processing demands or disabling it can be preferable to degrading the entire application.
+## Takeaways
+-**Performance is a shared resource.** Adding functionality does not guarantee that existing functionality will maintain its previous performance. Features must be designed to coexist within available computational resources.
+-**Input reliability matters.** Camera-based controls require calibration, tracking-loss detection, and alternative input methods to provide a consistent user experience.
+-**Error handling should be contextual.** Not every runtime issue requires stopping the application. Distinguishing between critical and noncritical failures allows the user to make informed decisions without unnecessary interruptions.
+-**Modular architecture supports development.** Separating rendering, game state, vehicle interactions, camera tracking, and driver monitoring makes complex functionality easier to maintain and extend.
+-**Visual functionality requires performance evaluation.** A feature should not be considered successful simply because it works. Its effect on responsiveness, rendering, and other running systems must also be evaluated.
