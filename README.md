@@ -106,8 +106,12 @@ Adding recognition functionality can reduce the resources available for renderin
 
 When additional functionality compromises the experience beyond an acceptable level, reducing its processing demands or disabling it can be preferable to degrading the entire application.
 ## Takeaways
--**Performance is a shared resource.** Adding functionality does not guarantee that existing functionality will maintain its previous performance. Features must be designed to coexist within available computational resources.
--**Input reliability matters.** Camera-based controls require calibration, tracking-loss detection, and alternative input methods to provide a consistent user experience.
--**Error handling should be contextual.** Not every runtime issue requires stopping the application. Distinguishing between critical and noncritical failures allows the user to make informed decisions without unnecessary interruptions.
--**Modular architecture supports development.** Separating rendering, game state, vehicle interactions, camera tracking, and driver monitoring makes complex functionality easier to maintain and extend.
--**Visual functionality requires performance evaluation.** A feature should not be considered successful simply because it works. Its effect on responsiveness, rendering, and other running systems must also be evaluated.
+- **Performance is a shared resource.** Adding functionality does not guarantee that existing functionality will maintain its previous performance. Features must be designed to coexist within available computational resources.
+
+- **Input reliability matters.** Camera-based controls require calibration, tracking-loss detection, and alternative input methods to provide a consistent user experience.
+
+- **Error handling should be contextual.** Not every runtime issue requires stopping the application. Distinguishing between critical and noncritical failures allows the user to make informed decisions without unnecessary interruptions.
+
+- **Modular architecture supports development.** Separating rendering, game state, vehicle interactions, camera tracking, and driver monitoring makes complex functionality easier to maintain and extend.
+
+- **Visual functionality requires performance evaluation.** A feature should not be considered successful simply because it works. Its effect on responsiveness, rendering, and other running systems must also be evaluated.

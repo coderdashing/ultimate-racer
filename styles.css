@@ -130,28 +130,32 @@ body {
 
 .hud-top {
   position: absolute;
-  top: 10px;
-  left: 25vw;
-  width: 50vw;
+  top: 8px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(50vw / var(--hud-scale, 1));
   z-index: 20;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 4px;
   pointer-events: none;
+  transform: translateX(-50%) scale(var(--hud-scale, 1));
+  transform-origin: top center;
 }
 
 .hud-cluster {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
   border-radius: 10px;
-  padding: 6px 12px;
+  padding: 5px 8px;
   backdrop-filter: blur(8px);
   box-shadow: 0 0 18px rgba(0, 245, 255, 0.15);
+  flex-shrink: 0;
 }
 
 .hud-metric {
@@ -193,11 +197,11 @@ body {
 .hud-center-core {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   background: rgba(10, 5, 28, 0.8);
   border: 1px solid rgba(255, 43, 214, 0.55);
   border-radius: 12px;
-  padding: 6px 14px;
+  padding: 5px 10px;
   backdrop-filter: blur(8px);
   box-shadow: 0 0 24px rgba(255, 43, 214, 0.22);
 }
@@ -207,8 +211,8 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 68px;
-  padding: 4px 8px;
+  min-width: 58px;
+  padding: 3px 6px;
   border-radius: 8px;
   border: 1.5px solid rgba(0, 245, 255, 0.5);
   background: rgba(0, 245, 255, 0.08);
@@ -254,7 +258,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 72px;
+  min-width: 60px;
 }
 
 .speed-num {
@@ -338,15 +342,17 @@ body {
 /* Active Power-Ups In-Use Indicator Strip */
 .active-powerups {
   position: absolute;
-  top: 74px;
+  top: calc(var(--hud-top-bottom, 92px) + 6px);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) scale(var(--hud-scale, 1));
+  transform-origin: top center;
   z-index: 21;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
+  max-width: calc(70vw / var(--hud-scale, 1));
   pointer-events: none;
 }
 
@@ -385,13 +391,16 @@ body {
   position: absolute;
   top: 26vh;
   left: 50%;
-  transform: translateX(-50%) scale(0.95);
+  transform: translateX(-50%) scale(calc(var(--hud-scale, 1) * 0.95));
+  transform-origin: top center;
   z-index: 22;
   font-family: var(--font-mono);
-  font-size: clamp(14px, 1.5vw, 22px);
+  font-size: clamp(13px, 1.4vw, 22px);
   font-weight: 900;
-  letter-spacing: 0.14em;
-  padding: 6px 18px;
+  letter-spacing: 0.12em;
+  padding: 6px 16px;
+  max-width: calc(88vw / var(--hud-scale, 1));
+  text-align: center;
   border-radius: 999px;
   background: rgba(8, 3, 24, 0.8);
   border: 1.5px solid var(--neon-cyan);
@@ -405,7 +414,7 @@ body {
 
 .event-toast.visible {
   opacity: 1;
-  transform: translateX(-50%) scale(1);
+  transform: translateX(-50%) scale(var(--hud-scale, 1));
 }
 
 /* Bottom HUD */
@@ -427,6 +436,8 @@ body {
   align-items: center;
   gap: 10px;
   pointer-events: auto;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: bottom left;
 }
 
 .bbox-toggle-btn {
@@ -564,15 +575,24 @@ body {
 .controls-hint {
   display: flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: nowrap;
+  gap: 12px;
   background: var(--panel-bg);
   border: 1px solid rgba(255, 43, 214, 0.35);
   border-radius: 10px;
-  padding: 8px 14px;
+  padding: 8px 12px;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-dim);
   backdrop-filter: blur(8px);
+  white-space: nowrap;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: bottom right;
+}
+
+.controls-hint span {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 kbd {
@@ -610,7 +630,9 @@ kbd {
 
 .modal-card {
   width: min(560px, 90vw);
-  padding: 28px 32px;
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  padding: 24px 28px;
   border-radius: 16px;
   background: rgba(9, 5, 28, 0.92);
   border: 1.5px solid var(--neon-cyan);
@@ -883,7 +905,7 @@ kbd {
 .corner-disclaimer {
   position: absolute;
   right: 20px;
-  bottom: 52px;
+  bottom: calc(14px + 48px * var(--hud-scale, 1));
   max-width: min(360px, 34vw);
   z-index: 19;
   font-family: var(--font-mono);
@@ -898,6 +920,8 @@ kbd {
   text-align: right;
   pointer-events: none;
   transition: border-color 0.2s, color 0.2s;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: bottom right;
 }
 
 .corner-disclaimer.is-warn {
@@ -1403,6 +1427,8 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: top right;
 }
 
 .corner-pause-btn,
@@ -1482,7 +1508,7 @@ kbd {
 /* Compact Driver Monitor Mini-Panel */
 .driver-mini-panel {
   position: absolute;
-  top: calc(25vh + 52px);
+  top: calc(25vh + 10px + 42px * var(--hud-scale, 1));
   right: 14px;
   z-index: 25;
   display: flex;
@@ -1494,6 +1520,8 @@ kbd {
   border: 1px solid rgba(0, 245, 255, 0.42);
   backdrop-filter: blur(8px);
   box-shadow: 0 0 18px rgba(0, 245, 255, 0.2);
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: top right;
 }
 
 .driver-mini-panel.hidden,
@@ -1503,8 +1531,9 @@ kbd {
 
 .driver-mini-media {
   position: relative;
-  width: 96px;
-  height: 72px;
+  width: clamp(76px, 9vw, 180px);
+  aspect-ratio: var(--screen-aspect, 16 / 9);
+  height: auto;
   border-radius: 8px;
   overflow: hidden;
   border: 1.5px solid rgba(0, 245, 255, 0.6);
@@ -1579,6 +1608,8 @@ kbd {
   box-shadow: 0 0 18px rgba(57, 255, 136, 0.16);
   backdrop-filter: blur(8px);
   pointer-events: none;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: top left;
 }
 
 .debug-title {
@@ -1637,7 +1668,7 @@ kbd {
 /* Camera-Related Alerts Stack (docked directly below the telemetry panel) */
 .driver-alerts-stack {
   position: absolute;
-  top: calc(25vh + 148px);
+  top: calc(25vh + 10px + 140px * var(--hud-scale, 1));
   right: 14px;
   z-index: 30;
   display: flex;
@@ -1646,6 +1677,8 @@ kbd {
   gap: 8px;
   max-width: min(320px, 44vw);
   pointer-events: none;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: top right;
 }
 
 .driver-warning-banner {
@@ -1900,8 +1933,9 @@ kbd {
 
 .driver-preview-frame {
   position: relative;
-  width: 196px;
-  height: 196px;
+  width: clamp(150px, 24vw, 300px);
+  aspect-ratio: var(--screen-aspect, 16 / 9);
+  height: auto;
   border-radius: 12px;
   overflow: hidden;
   border: 2px solid var(--neon-cyan);
@@ -1910,7 +1944,6 @@ kbd {
   flex-shrink: 0;
 }
 
-.driver-preview-frame canvas,
 .driver-preview-frame video {
   width: 100%;
   height: 100%;
@@ -1919,10 +1952,17 @@ kbd {
   transform: scaleX(-1);
 }
 
+.driver-preview-frame canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .title-video-wrap {
   position: relative;
-  width: 160px;
-  height: 108px;
+  width: clamp(132px, 16vw, 280px);
+  aspect-ratio: var(--screen-aspect, 16 / 9);
+  height: auto;
   margin: 4px auto 2px;
   border-radius: 10px;
   overflow: hidden;
@@ -1990,6 +2030,498 @@ kbd {
   color: var(--neon-red);
 }
 
+/* Tiered Responsive Layout Classes (set by applyResponsiveHudLayout in main.js) */
+.ui-reformat .hud-top {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.ui-reformat .hud-cluster {
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.ui-reformat .hud-center-core {
+  padding: 4px 10px;
+  gap: 8px;
+}
+
+.ui-top-below .hud-top {
+  top: calc(25vh + 6px);
+  left: 50%;
+  max-width: calc(96vw / var(--hud-scale, 1));
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.ui-top-below .corner-controls {
+  top: calc(var(--hud-top-bottom, 25vh) + 8px);
+}
+
+.ui-top-below .driver-mini-panel {
+  top: calc(var(--hud-top-bottom, 25vh) + 8px + 42px * var(--hud-scale, 1));
+}
+
+.ui-top-below .debug-overlay {
+  top: calc(var(--hud-top-bottom, 25vh) + 8px);
+}
+
+.ui-top-below .driver-alerts-stack {
+  top: calc(var(--hud-top-bottom, 25vh) + 8px + 138px * var(--hud-scale, 1));
+}
+
+.ui-hide-keyhints .controls-hint {
+  display: none;
+}
+
+/* Narrow-width (lower length) window reformatting so bottom bar & telemetry never clip horizontally */
+.ui-narrow .hud-bottom {
+  left: 12px;
+  right: 12px;
+}
+
+.ui-narrow .bottom-left-panel {
+  flex-wrap: wrap;
+  max-width: calc((100vw - 24px) / var(--hud-scale, 1));
+  gap: 6px;
+}
+
+.ui-narrow .drift-bar-bg {
+  width: 96px;
+}
+
+.ui-narrow .driver-mini-info {
+  min-width: 112px;
+}
+
+/* Lower-height dialog reformatting (symmetric with .ui-narrow for lower length) */
+.ui-short .modal-card {
+  padding: 14px 20px;
+}
+
+.ui-short .badge {
+  margin-bottom: 6px;
+  padding: 3px 10px;
+  font-size: 10px;
+}
+
+.ui-short .title-logo {
+  font-size: clamp(24px, 3.6vw, 38px);
+  margin-bottom: 6px;
+}
+
+.ui-short .modal-title {
+  margin-bottom: 6px;
+  font-size: clamp(20px, 2.8vw, 28px);
+}
+
+.ui-short .subtitle {
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.ui-short .feature-grid {
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ui-short .feat {
+  padding: 7px 9px;
+}
+
+.ui-short .title-camera-bar {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+}
+
+.ui-short .pause-settings {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+}
+
+.ui-short .pause-settings-grid {
+  gap: 7px 14px;
+}
+
+.ui-short .driver-preview-wrap {
+  padding: 10px;
+  margin-bottom: 12px;
+  gap: 12px;
+}
+
+.ui-short .stats-grid {
+  margin: 10px 0 12px;
+  gap: 8px;
+}
+
+.ui-short .primary-btn,
+.ui-short .secondary-btn {
+  padding: 9px 16px;
+  font-size: 12px;
+}
+
+.ui-short .hint-line {
+  margin-top: 8px;
+  font-size: 10.5px;
+}
+
+.ui-very-short .modal-card {
+  padding: 10px 16px;
+}
+
+.ui-very-short .feature-grid,
+.ui-very-short #overlay-start .subtitle,
+.ui-very-short .hint-line {
+  display: none;
+}
+
+.ui-very-short .title-video-wrap,
+.ui-very-short .driver-preview-frame,
+.ui-very-short .calib-preview-frame {
+  max-height: 28vh;
+  width: auto;
+}
+
+.ui-very-short .garage-header {
+  margin-bottom: 8px;
+}
+
+/* Compact Garage Drill-Down Layout (small dialogs: tab labels act as menu, clicking covers dialog with Back bar) */
+.garage-drill-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(0, 245, 255, 0.28);
+}
+
+.garage-back-btn {
+  padding: 6px 12px;
+  font-size: 11px;
+}
+
+.garage-drill-title {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--neon-cyan);
+  text-align: right;
+}
+
+.ui-garage-drilldown #overlay-garage:not(.is-tab-open) .garage-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: none;
+  margin-bottom: 12px;
+}
+
+.ui-garage-drilldown #overlay-garage:not(.is-tab-open) .garage-tab {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  border: 1px solid rgba(0, 245, 255, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-main);
+  box-shadow: none;
+  text-align: left;
+}
+
+.ui-garage-drilldown #overlay-garage:not(.is-tab-open) .garage-tab.active {
+  color: var(--neon-cyan);
+  background: rgba(0, 245, 255, 0.14);
+  border-color: var(--neon-cyan);
+  box-shadow: 0 0 12px rgba(0, 245, 255, 0.25);
+}
+
+.ui-garage-drilldown #overlay-garage:not(.is-tab-open) .garage-tab.active .tab-pill {
+  background: rgba(255, 43, 214, 0.28);
+  border-color: rgba(255, 43, 214, 0.6);
+  color: #fff;
+}
+
+.ui-garage-drilldown #overlay-garage:not(.is-tab-open) .garage-tab::after {
+  content: "›";
+  font-size: 16px;
+  color: var(--neon-cyan);
+  margin-left: auto;
+}
+
+.ui-garage-drilldown #overlay-garage:not(.is-tab-open) .garage-body {
+  display: none;
+}
+
+.ui-garage-drilldown #overlay-garage.is-tab-open .garage-header,
+.ui-garage-drilldown #overlay-garage.is-tab-open .garage-tabs {
+  display: none;
+}
+
+.ui-garage-drilldown #overlay-garage.is-tab-open .garage-drill-bar {
+  display: flex;
+}
+
+.ui-garage-drilldown #overlay-garage.is-tab-open .garage-body {
+  display: block;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+}
+
+/* Reformat & compact long Garage tab pages on small/short dialogs */
+.ui-garage-drilldown .garage-grid-lg,
+.ui-garage-drilldown .edition-grid,
+.ui-garage-drilldown .ai-grid,
+.ui-short .garage-grid-lg {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.ui-garage-drilldown .garage-group,
+.ui-short .garage-group {
+  padding: 8px 10px;
+}
+
+.ui-garage-drilldown .garage-label,
+.ui-short .garage-label {
+  font-size: 10px;
+  margin-bottom: 5px;
+}
+
+.ui-garage-drilldown .garage-hint,
+.ui-short .garage-hint {
+  font-size: 10px;
+  margin-top: 4px;
+  line-height: 1.3;
+}
+
+.ui-garage-drilldown .edition-card,
+.ui-short .edition-card {
+  padding: 8px 10px;
+}
+
+.ui-garage-drilldown .edition-desc,
+.ui-short .edition-desc {
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.ui-garage-drilldown .ai-slot-card,
+.ui-short .ai-slot-card {
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+.ui-garage-drilldown .ai-slot-visual,
+.ui-short .ai-slot-visual {
+  height: 36px;
+  font-size: 10px;
+}
+
+.ui-garage-drilldown .section-intro,
+.ui-short .section-intro {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+}
+
+.ui-garage-drilldown .garage-footer,
+.ui-short .garage-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+/* Pause Debug Info drill-down page (replaces Pause content with Back button on small screens) */
+.pause-debug-info-btn {
+  display: none;
+}
+
+.ui-hide-pip .pause-debug-info-btn,
+.ui-phone .pause-debug-info-btn,
+.ui-very-short .pause-debug-info-btn {
+  display: inline-flex;
+}
+
+.pause-debug-panel {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(6, 4, 20, 0.85);
+  border: 1px solid rgba(57, 255, 136, 0.45);
+  text-align: left;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+}
+
+.pause-debug-bar {
+  display: flex;
+}
+
+#overlay-pause.is-debug-open .modal-title,
+#overlay-pause.is-debug-open #pause-subtitle,
+#overlay-pause.is-debug-open .pause-settings,
+#overlay-pause.is-debug-open .pause-main-actions {
+  display: none;
+}
+
+#overlay-pause.is-debug-open .pause-debug-panel {
+  display: block;
+}
+
+/* Small-screen 2D corner view removal + freed top layout + compact telemetry & power-up messages */
+.ui-hide-pip .pip-frame {
+  display: none;
+}
+
+.ui-hide-pip .hud-top {
+  top: 6px;
+  max-width: calc(96vw / var(--hud-scale, 1));
+}
+
+.ui-hide-pip .corner-controls {
+  top: calc(var(--hud-top-bottom, 54px) + 6px);
+  right: 8px;
+}
+
+.ui-hide-pip .driver-mini-panel {
+  top: calc(var(--hud-top-bottom, 54px) + 6px + 38px * var(--hud-scale, 1));
+  right: 8px;
+  padding: 5px 6px;
+  gap: 6px;
+}
+
+.ui-hide-pip .driver-mini-media {
+  width: 64px;
+}
+
+.ui-hide-pip .driver-mini-info {
+  min-width: 104px;
+  gap: 3px;
+}
+
+.ui-hide-pip .driver-mini-status,
+.ui-hide-pip .driver-mini-metrics {
+  font-size: 8.5px;
+}
+
+.ui-hide-pip .driver-alerts-stack {
+  top: calc(var(--hud-top-bottom, 54px) + 6px + 118px * var(--hud-scale, 1));
+  right: 8px;
+}
+
+.ui-hide-pip .event-toast,
+.ui-top-below .event-toast {
+  top: calc(var(--hud-top-bottom, 88px) + 38px);
+  font-size: 12px;
+  padding: 4px 12px;
+}
+
+/* Hide floating debug overlay on very small screens (viewable cleanly in Pause menu instead) */
+.ui-phone .debug-overlay,
+.ui-hide-pip .debug-overlay {
+  display: none;
+}
+
+/* Cellphone portrait & landscape reformatting (readable 1.0x text, reformatted panels & tighter modals) */
+.ui-phone .hud-top {
+  gap: 4px;
+  padding: 2px 4px;
+}
+
+.ui-phone .hud-cluster {
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.ui-phone .hud-k {
+  font-size: 8.5px;
+}
+
+.ui-phone .hud-v {
+  font-size: 12px;
+}
+
+.ui-phone .speed-num {
+  font-size: 18px;
+}
+
+.ui-phone .item-slot {
+  min-width: 48px;
+  padding: 2px 5px;
+}
+
+.ui-phone .drift-label,
+.ui-phone .prox-pill {
+  display: none;
+}
+
+.ui-phone .drift-bar-bg {
+  width: 72px;
+}
+
+.ui-phone .hud-bottom {
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+}
+
+.ui-phone.ui-portrait .bottom-left-panel {
+  flex-wrap: wrap;
+  max-width: calc(100vw - 16px);
+  gap: 6px;
+}
+
+.ui-phone.ui-landscape .corner-disclaimer {
+  display: none;
+}
+
+/* Tighter modal dialogs strictly for cellphones (not desktop/Mac windows) */
+.ui-phone .modal-card {
+  padding: 14px 16px;
+  width: min(520px, 94vw);
+}
+
+.ui-phone .title-logo {
+  font-size: clamp(22px, 6vw, 32px);
+  margin-bottom: 6px;
+}
+
+.ui-phone .subtitle {
+  font-size: 11.5px;
+  margin-bottom: 10px;
+}
+
+.ui-phone .feature-grid {
+  display: none;
+}
+
+.ui-phone .title-camera-bar {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+}
+
+.ui-phone .btn-row {
+  gap: 8px;
+}
+
+.ui-phone .primary-btn,
+.ui-phone .secondary-btn {
+  padding: 9px 14px;
+  font-size: 11.5px;
+}
+
+/* Tablet / 2017 Kindle Fire portrait compact controls */
+.ui-tablet.ui-portrait .bottom-left-panel {
+  flex-wrap: wrap;
+  max-width: calc(96vw / var(--hud-scale, 1));
+  gap: 8px;
+}
+
 /* Straight-Pose Start Calibration Dialog */
 .modal-calibration {
   width: min(560px, 92vw);
@@ -2000,8 +2532,9 @@ kbd {
 }
 
 .calib-preview-frame {
-  width: 220px;
-  height: 165px;
+  width: clamp(150px, 24vw, 300px);
+  aspect-ratio: var(--screen-aspect, 16 / 9);
+  height: auto;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 

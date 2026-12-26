@@ -32,10 +32,25 @@ export class VisionTrackers {
     this.prepCanvas = document.createElement('canvas');
     this.prepCanvas.width = 256;
     this.prepCanvas.height = 192;
+    this.screenAspect = 16 / 9;
     this.prepCtx = this.prepCanvas.getContext('2d', { willReadFrequently: true });
     this.lastPrepVideoTime = -1;
     this.lastPrepResult = null;
     this.lastLightMode = 'broadband-video';
+  }
+
+  setScreenAspect(aspect) {
+    if (!Number.isFinite(aspect) || aspect <= 0) return;
+    const clamped = Math.max(0.4, Math.min(3.5, aspect));
+    this.screenAspect = clamped;
+    const targetW = clamped >= 1 ? 256 : Math.max(96, Math.round(256 * clamped));
+    const targetH = clamped >= 1 ? Math.max(96, Math.round(256 / clamped)) : 256;
+    if (this.prepCanvas.width !== targetW || this.prepCanvas.height !== targetH) {
+      this.prepCanvas.width = targetW;
+      this.prepCanvas.height = targetH;
+      this.lastPrepVideoTime = -1;
+      this.lastPrepResult = null;
+    }
   }
 
   /**
@@ -54,6 +69,15 @@ export class VisionTrackers {
     const vidTime = typeof videoEl.currentTime === 'number' ? videoEl.currentTime : -1;
     if (vidTime > 0 && vidTime === this.lastPrepVideoTime && this.lastPrepResult) {
       return this.lastPrepResult;
+    }
+
+    // Keep prepCanvas proportional to the actual video frame so narrowband frames are never stretched
+    const vidAspect = Math.max(0.4, Math.min(3.5, sw / Math.max(1, sh)));
+    const targetPW = vidAspect >= 1 ? 256 : Math.max(96, Math.round(256 * vidAspect));
+    const targetPH = vidAspect >= 1 ? Math.max(96, Math.round(256 / vidAspect)) : 256;
+    if (this.prepCanvas.width !== targetPW || this.prepCanvas.height !== targetPH) {
+      this.prepCanvas.width = targetPW;
+      this.prepCanvas.height = targetPH;
     }
 
     const pw = this.prepCanvas.width;
@@ -141,7 +165,6 @@ export class VisionTrackers {
 
   ensureLoaded() {
     if (this.status === 'ready') return Promise.resolve(true);
-    if (this.status === 'fallback') return Promise.resolve(false);
     if (this.loadPromise) return this.loadPromise;
 
     this.status = 'loading';
@@ -149,14 +172,16 @@ export class VisionTrackers {
       setTimeout(() => {
         if (this.status === 'loading') {
           this.status = 'fallback';
+          this.loadPromise = null;
           resolve(false);
         }
-      }, 8000)
+      }, 12000)
     );
     this.loadPromise = Promise.race([
       this._load().catch((err) => {
         this.error = err;
         this.status = 'fallback';
+        this.loadPromise = null;
         return false;
       }),
       timeoutPromise,
@@ -287,6 +312,11 @@ export class VisionTrackers {
     this.avgHandInferenceMs = handInferSum / this.handInferenceSamples.length;
     this.lastInferenceMs = this.avgHandInferenceMs;
 
+    const vw = videoEl.videoWidth || 4;
+    const vh = videoEl.videoHeight || 3;
+    const videoAspect = vw / Math.max(1, vh);
+    const aspectScale = videoAspect / (4 / 3);
+
     const rawHands = result && result.landmarks ? result.landmarks : [];
     const hands = rawHands.map((lm) => {
       // Preserve all 21 mirrored 3D landmarks (0..20) per hand
@@ -302,7 +332,7 @@ export class VisionTrackers {
       const mx = (p0.mx + p5.mx + p9.mx + p17.mx) * 0.25;
       const my = (p0.my + p5.my + p9.my + p17.my) * 0.25;
       const mz = (p0.mz + p5.mz + p9.mz + p17.mz) * 0.25;
-      const palmSpan = Math.hypot(p9.mx - p0.mx, p9.my - p0.my);
+      const palmSpan = Math.hypot((p9.mx - p0.mx) * aspectScale, p9.my - p0.my);
       const wrist = { mx: p0.mx, my: p0.my };
       return { mx, my, mz, palmSpan, wrist, landmarks, landmarkCount: landmarks.length };
     });
@@ -319,7 +349,7 @@ export class VisionTrackers {
       else right = hands[0];
     }
 
-    const out = { count: hands.length, hands, left, right };
+    const out = { count: hands.length, hands, left, right, videoWidth: vw, videoHeight: vh, videoAspect, aspectScale };
     if (!this.logged21Landmarks && hands.length > 0 && hands[0].landmarkCount >= 21) {
       this.logged21Landmarks = true;
       console.info(`[Landmarks21] Hand detected with ${hands[0].landmarkCount} coordinates (first=${JSON.stringify(hands[0].landmarks[0])})`);
@@ -393,12 +423,17 @@ export class VisionTrackers {
     const cheekA = toMirrored(lm[234]);
     const cheekB = toMirrored(lm[454]);
 
+    const vw = videoEl.videoWidth || 4;
+    const vh = videoEl.videoHeight || 3;
+    const videoAspect = vw / Math.max(1, vh);
+    const aspectScale = videoAspect / (4 / 3);
+
     const midEyeX = (leftEye.mx + rightEye.mx) * 0.5;
     const midEyeY = (leftEye.my + rightEye.my) * 0.5;
-    const faceScale = Math.max(0.02, Math.hypot(rightEye.mx - leftEye.mx, rightEye.my - leftEye.my));
+    const faceScale = Math.max(0.02, Math.hypot((rightEye.mx - leftEye.mx) * aspectScale, rightEye.my - leftEye.my));
 
     // Orientation-independent mirrored pose signals (relative to arbitrary baseline)
-    const yawProxy = (nose.mx - midEyeX) / faceScale;
+    const yawProxy = ((nose.mx - midEyeX) * aspectScale) / faceScale;
     const rollProxy = (rightEye.my - leftEye.my) / faceScale;
     // Forehead-nose-chin ratio: strongly negative when tilting UP, strongly positive when nodding DOWN
     const pitchProxy = ((nose.my - forehead.my) - (chin.my - nose.my)) / faceScale;
@@ -441,6 +476,10 @@ export class VisionTrackers {
       eyeHoriz,
       eyeVert,
       faceBox,
+      videoWidth: vw,
+      videoHeight: vh,
+      videoAspect,
+      aspectScale,
     };
     this.lastFaceVideoTime = vidTime;
     this.lastFaceResult = out;

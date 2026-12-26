@@ -276,6 +276,14 @@
         <h2 class="modal-title">PAUSED</h2>
         <p id="pause-subtitle" class="subtitle">Engine idling on the neon grid.</p>
 
+        <div id="pause-debug-panel" class="pause-debug-panel hidden" aria-label="Pause Debug Information">
+          <div class="garage-drill-bar pause-debug-bar">
+            <button id="btn-pause-debug-back" class="secondary-btn garage-back-btn" type="button">&larr; BACK</button>
+            <span class="garage-drill-title">DEBUG INFO</span>
+          </div>
+          <pre id="pause-debug-body" class="debug-body"></pre>
+        </div>
+
         <div class="pause-settings" aria-label="Quick Settings">
           <div class="pause-settings-title">QUICK SETTINGS</div>
           <div class="pause-settings-grid">
@@ -290,10 +298,6 @@
             <div class="pause-setting-row">
               <span class="pause-setting-k">DIFFICULTY</span>
               <div id="pause-opt-difficulty" class="pause-chip-inline"></div>
-            </div>
-            <div class="pause-setting-row">
-              <span class="pause-setting-k">CORNER VIEW</span>
-              <button id="btn-pause-pip" class="chip-btn" type="button">STANDARD</button>
             </div>
             <div class="pause-setting-row">
               <span class="pause-setting-k">ZONE</span>
@@ -317,7 +321,10 @@
             </div>
             <div class="pause-setting-row">
               <span class="pause-setting-k">DEBUG VIEW</span>
-              <button id="btn-pause-debug" class="chip-btn" type="button">OFF</button>
+              <div class="pause-chip-inline">
+                <button id="btn-pause-debug" class="chip-btn" type="button">OFF</button>
+                <button id="btn-pause-debug-info" class="chip-btn pause-debug-info-btn" type="button">INFO &rsaquo;</button>
+              </div>
             </div>
             <div class="pause-setting-row">
               <span class="pause-setting-k">CAR PATH</span>
@@ -326,7 +333,7 @@
           </div>
         </div>
 
-        <div class="btn-row btn-row-wrap">
+        <div class="btn-row btn-row-wrap pause-main-actions">
           <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
           <button id="btn-garage-pause" class="secondary-btn" type="button">GARAGE</button>
           <button id="btn-restart-pause" class="secondary-btn" type="button">RESTART</button>
@@ -431,6 +438,11 @@
           <button class="garage-tab" data-tab="world" type="button" role="tab">WORLD &amp; LANDSCAPE</button>
           <button class="garage-tab" data-tab="ai" type="button" role="tab">AI STUDIO <span class="tab-pill">API</span></button>
         </nav>
+
+        <div id="garage-drill-bar" class="garage-drill-bar">
+          <button id="btn-garage-back" class="secondary-btn garage-back-btn" type="button">&larr; BACK</button>
+          <span id="garage-drill-title" class="garage-drill-title">KART &amp; AERO</span>
+        </div>
 
         <div class="garage-body">
           <!-- TAB: Kart & Aero -->

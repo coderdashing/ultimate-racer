@@ -56,6 +56,8 @@ const overlayStart = document.getElementById('overlay-start');
 const overlayPause = document.getElementById('overlay-pause');
 const overlayGameOver = document.getElementById('overlay-gameover');
 const overlayGarage = document.getElementById('overlay-garage');
+const btnGarageBack = document.getElementById('btn-garage-back');
+const garageDrillTitle = document.getElementById('garage-drill-title');
 const overlayDriverDialog = document.getElementById('overlay-driver-dialog');
 const overlayCameraContinue = document.getElementById('overlay-camera-continue');
 const overlayCalibration = document.getElementById('overlay-calibration');
@@ -84,7 +86,6 @@ const btnCamTurnOff = document.getElementById('btn-cam-turn-off');
 // Pause quick settings DOM refs
 const btnPauseMute = document.getElementById('btn-pause-mute');
 const btnPauseBbox = document.getElementById('btn-pause-bbox');
-const btnPausePip = document.getElementById('btn-pause-pip');
 const btnPauseBiome = document.getElementById('btn-pause-biome');
 const btnPauseCamera = document.getElementById('btn-pause-camera');
 const pauseOptControl = document.getElementById('pause-opt-control');
@@ -93,6 +94,10 @@ const btnPauseCalibrate = document.getElementById('btn-pause-calibrate');
 const pauseRowTelemetry = document.getElementById('pause-row-telemetry');
 const btnPauseTelemetry = document.getElementById('btn-pause-telemetry');
 const btnPauseDebug = document.getElementById('btn-pause-debug');
+const btnPauseDebugInfo = document.getElementById('btn-pause-debug-info');
+const btnPauseDebugBack = document.getElementById('btn-pause-debug-back');
+const pauseDebugPanel = document.getElementById('pause-debug-panel');
+const pauseDebugBody = document.getElementById('pause-debug-body');
 const btnPausePath = document.getElementById('btn-pause-path');
 const btnGaragePath = document.getElementById('btn-garage-path');
 const btnTitlePause = document.getElementById('btn-title-pause');
@@ -158,6 +163,7 @@ window.neonKartNet = state.net;
 window.neonKartDriverMonitor = driverMonitor;
 
 let garageOpen = false;
+let garageTabPageOpen = false;
 let modeBeforeGarage = 'start';
 let driverDialogOpen = false;
 let driverDialogAnswered = false;
@@ -169,6 +175,8 @@ let selectedContinueMode = 'key';
 let showTitlePreview = true;
 let showTelemetryPanel = true;
 let showDebugView = false;
+let pauseDebugPageOpen = false;
+let hidePipViews = false;
 
 function isKeyMode() {
   return driverMonitor.controlMode === 'key';
@@ -182,9 +190,49 @@ function toggleTelemetryView() {
   state.showToast(`TELEMETRY: ${showTelemetryPanel ? 'ON' : 'OFF'}`, showTelemetryPanel ? '#39ff88' : '#00f5ff', 1.1);
 }
 
+function formatDebugText(fpsVal) {
+  const p = state.player;
+  const modeLabel = driverMonitor.cameraActive ? driverMonitor.controlMode.toUpperCase() : 'KEY-ONLY';
+  return [
+    `STATE   : ${state.mode.toUpperCase()}`,
+    `MODE    : ${modeLabel}`,
+    `CAM     : ${driverMonitor.cameraActive ? 'ON' : 'OFF'} (${driverMonitor.vision.status})`,
+    `RES     : ${canvas3d.width}x${canvas3d.height} (AR ${(window.innerWidth / Math.max(1, window.innerHeight)).toFixed(2)})`,
+    `UI      : ${uiLayoutSummary}`,
+    `FPS     : ${fpsVal} | CAM ${driverMonitor.gestureFps}`,
+    `INFER   : ${driverMonitor.lastInferenceMs.toFixed(1)} ms`,
+    `STEER   : ${p ? p.steerAngle.toFixed(2) : '0.00'} (lock=${Boolean(p && p.steerLockedStraight)})`,
+    `HANDS   : ${driverMonitor.detectedHandCount} | LOOK=${driverMonitor.isLooking}`,
+    `POS     : x=${p ? p.x.toFixed(2) : '0'} z=${p ? p.z.toFixed(1) : '0'}`,
+    `SPEED   : ${p ? Math.round(p.speed * 3.6) : 0} km/h`,
+    `NPCS    : ${Array.isArray(state.rivals) ? state.rivals.length : 0} | BBOX=${state.config.showNpcBoundingBoxes ? 'ON' : 'OFF'}`,
+  ].join('\n');
+}
+
+function syncDebugPanels(fpsVal = currentFps) {
+  if (debugOverlay) debugOverlay.classList.toggle('hidden', !showDebugView);
+  if (pauseDebugPanel) pauseDebugPanel.classList.toggle('hidden', !pauseDebugPageOpen);
+  if (overlayPause) overlayPause.classList.toggle('is-debug-open', pauseDebugPageOpen);
+  if ((showDebugView && debugOverlayBody) || (pauseDebugPageOpen && pauseDebugBody)) {
+    const txt = formatDebugText(fpsVal);
+    if (showDebugView && debugOverlayBody) debugOverlayBody.textContent = txt;
+    if (pauseDebugPageOpen && pauseDebugBody) pauseDebugBody.textContent = txt;
+  }
+}
+
+function openPauseDebugPage() {
+  pauseDebugPageOpen = true;
+  syncDebugPanels(currentFps);
+}
+
+function closePauseDebugPage() {
+  pauseDebugPageOpen = false;
+  syncDebugPanels(currentFps);
+}
+
 function toggleDebugView() {
   showDebugView = !showDebugView;
-  if (debugOverlay) debugOverlay.classList.toggle('hidden', !showDebugView);
+  syncDebugPanels(currentFps);
   syncControlModeUI();
   syncPauseSettings();
   state.showToast(`DEBUG VIEW: ${showDebugView ? 'ON' : 'OFF'}`, showDebugView ? '#39ff88' : '#00f5ff', 1.1);
@@ -504,11 +552,6 @@ function syncPauseSettings() {
     btnPauseBbox.textContent = on ? 'ON' : 'OFF';
     btnPauseBbox.classList.toggle('active', on);
   }
-  if (btnPausePip) {
-    const pip = PIP_MODES[state.config.pipView] || PIP_MODES.standard;
-    btnPausePip.textContent = pip.label;
-    btnPausePip.classList.toggle('active', pip.id === 'wide');
-  }
   if (btnPauseBiome) {
     const b = state.getActiveBiome();
     btnPauseBiome.textContent = b.short;
@@ -554,6 +597,7 @@ function syncPauseSettings() {
     btnPauseDebug.textContent = showDebugView ? 'ON' : 'OFF';
     btnPauseDebug.classList.toggle('active', showDebugView);
   }
+  syncDebugPanels(currentFps);
   if (btnPausePath) {
     const on = state.config.showProjectedPath !== false;
     btnPausePath.textContent = on ? 'ON' : 'OFF';
@@ -603,6 +647,9 @@ function syncOverlays() {
   if (pauseSubtitle) {
     pauseSubtitle.textContent =
       driverMonitor.lastPauseReason || 'Engine idling on the neon grid.';
+  }
+  if (state.mode !== 'paused' && pauseDebugPageOpen) {
+    closePauseDebugPage();
   }
   if (state.mode === 'paused') {
     syncPauseSettings();
@@ -779,6 +826,8 @@ function openGarage() {
     state.mode = 'paused';
   }
   garageOpen = true;
+  garageTabPageOpen = false;
+  if (overlayGarage) overlayGarage.classList.remove('is-tab-open');
   renderGarageOptions();
   syncOverlays();
 }
@@ -786,6 +835,8 @@ function openGarage() {
 function closeGarage() {
   if (!garageOpen) return;
   garageOpen = false;
+  garageTabPageOpen = false;
+  if (overlayGarage) overlayGarage.classList.remove('is-tab-open');
   if (modeBeforeGarage === 'playing') {
     state.mode = 'playing';
   }
@@ -939,7 +990,7 @@ function renderGarageOptions() {
   renderAiPlaceholderGrid();
 }
 
-// Garage Tab Switching
+// Garage Tab Switching (supports full-dialog drill-down with Back button on small dialogs)
 document.querySelectorAll('.garage-tab').forEach((tabBtn) => {
   tabBtn.addEventListener('click', () => {
     const target = tabBtn.dataset.tab;
@@ -947,19 +998,171 @@ document.querySelectorAll('.garage-tab').forEach((tabBtn) => {
     document.querySelectorAll('.garage-pane').forEach((pane) => {
       pane.classList.toggle('active', pane.id === `tab-${target}`);
     });
+    const root = document.getElementById('game-root') || document.documentElement;
+    if (root.classList.contains('ui-garage-drilldown') && overlayGarage) {
+      garageTabPageOpen = true;
+      overlayGarage.classList.add('is-tab-open');
+      if (garageDrillTitle) garageDrillTitle.textContent = tabBtn.textContent.trim();
+    }
   });
 });
 
-function handleResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+if (btnGarageBack) {
+  btnGarageBack.addEventListener('click', () => {
+    garageTabPageOpen = false;
+    if (overlayGarage) overlayGarage.classList.remove('is-tab-open');
+  });
+}
 
-  renderer3d.resize(w, h, dpr);
-  cornerViews.resize(w * 0.25, h * 0.25, dpr);
+const MAX_GAME_RENDER_LONG = 2560;
+const MAX_GAME_RENDER_SHORT = 1440;
+const REF_SCREEN_AREA = 1440 * 900; // Baseline PC fullscreen area (1.00x)
+const MIN_FULL_HUD_AREA = 1200 * 700; // Below this area, HUD shrinks / reformats
+let uiLayoutSummary = 'DESKTOP/LAND (1.00x)';
+let hudMeasureRaf = 0;
+
+function syncHudTopBottom() {
+  const hudTop = document.getElementById('hud-top');
+  if (!hudTop) return;
+  const rect = hudTop.getBoundingClientRect();
+  if (rect.bottom > 10) {
+    document.documentElement.style.setProperty('--hud-top-bottom', `${Math.ceil(rect.bottom)}px`);
+  }
+}
+
+function applyResponsiveHudLayout(w, h) {
+  const root = document.getElementById('game-root') || document.documentElement;
+  const area = w * h;
+  const ar = w / Math.max(1, h);
+  const minDim = Math.min(w, h);
+  const isPortrait = h > w;
+  const isTouch = Boolean(
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      navigator.maxTouchPoints > 0
+  );
+  const isFullscreen = Boolean(
+    document.fullscreenElement ||
+      (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches)
+  );
+  const screenMinDim =
+    window.screen && window.screen.width && window.screen.height
+      ? Math.min(window.screen.width, window.screen.height)
+      : minDim;
+  // Distinguish a real cellphone display from a touch device running freeform windows on a larger external screen / Google TV
+  const isPhoneScreen = isTouch && screenMinDim <= 500 && minDim <= 480;
+  const isExternalFreeform = isTouch && screenMinDim > 500 && minDim <= 480;
+
+  // Screen-size & area-driven layout:
+  // - Cellphone screen (isPhoneScreen): reformat HUD & tighten modals at readable 1.0x (no micro windows on phone)
+  // - Larger-area monitor / Google TV / projector (area > REF_SCREEN_AREA and w >= 1200, h >= 700): desktop format, uncapped scale up
+  // - Sufficient area & dimensions (constrainScale >= 1.0): exact original 1.00x HUD
+  // - Insufficient area, width, or height (desktop window, external-screen freeform window, or tablet): shrink while readable, then reformat
+  let tier = 'desktop';
+  let reformat = false;
+  let hudScale = 1.0;
+  const widthFitScale = w / 1200;
+  const heightFitScale = h / 700;
+  const areaFitScale = Math.sqrt(area / MIN_FULL_HUD_AREA);
+  const constrainScale = Math.min(areaFitScale, widthFitScale, heightFitScale);
+
+  if (isPhoneScreen) {
+    // Cellphone: keep readable 1.0x text and reformat HUD + tighten modals (distinct portrait vs landscape)
+    tier = 'phone';
+    reformat = true;
+    hudScale = 1.0;
+  } else if (area > REF_SCREEN_AREA && w >= 1200 && h >= 700) {
+    // Larger-area monitor / Google TV / projector: scale up uncapped by area, keep desktop format unless narrow/portrait
+    tier = 'large';
+    hudScale = Math.sqrt(area / REF_SCREEN_AREA);
+    reformat = isPortrait || ar < 1.15;
+  } else if (constrainScale >= 1.0) {
+    // Sufficient area, width, and height on any PC / large tablet / TV: keep exact original 1.00x HUD size
+    tier = isTouch && screenMinDim <= 900 ? 'tablet' : 'desktop';
+    hudScale = 1.0;
+    reformat = isPortrait || ar < 1.25 || w * 0.5 < 660;
+  } else {
+    // Insufficient area, width (length), or height: shrink while readable, otherwise reformat
+    if (isTouch && !isExternalFreeform) {
+      // Tablet (e.g., 2017 Kindle Fire): shrink while readable, reformat otherwise (especially portrait)
+      tier = 'tablet';
+      const minReadable = 0.74;
+      const fitsCenter = !isPortrait && (w * 0.5 - 12) / 720 >= minReadable;
+      reformat = isPortrait || !fitsCenter || constrainScale < minReadable;
+      hudScale = Math.max(minReadable, Math.min(0.98, constrainScale));
+    } else {
+      // Desktop / laptop / Google TV / external-screen freeform window
+      tier = 'desktop';
+      const minReadable = isFullscreen ? 0.76 : 0.78;
+      const fitsCenter = !isPortrait && ar >= 1.25 && (w * 0.5 - 12) / 720 >= minReadable;
+      reformat = !fitsCenter || constrainScale < minReadable;
+      hudScale = Math.max(minReadable, Math.min(0.98, constrainScale));
+    }
+  }
+
+  // Drop top HUD cleanly beneath the 25vh corner views whenever portrait or middle 50vw is too tight
+  hidePipViews = tier === 'phone' || h < 480 || (reformat && w < 860);
+  const topBelow = !hidePipViews && (isPortrait || (reformat && w * 0.5 < 500));
+  const isNarrow = w < 960;
+  const isShort = h < 680;
+  const isVeryShort = h < 480;
+  const garageDrilldown = tier === 'phone' || w < 720 || h < 500;
+  const hideKeyHints = isTouch || tier === 'phone' || isPortrait || w < 1180;
+
+  root.classList.toggle('ui-phone', tier === 'phone');
+  root.classList.toggle('ui-tablet', tier === 'tablet');
+  root.classList.toggle('ui-desktop', tier === 'desktop');
+  root.classList.toggle('ui-large', tier === 'large');
+  root.classList.toggle('ui-portrait', isPortrait);
+  root.classList.toggle('ui-landscape', !isPortrait);
+  root.classList.toggle('ui-touch', isTouch);
+  root.classList.toggle('ui-pointer', !isTouch);
+  root.classList.toggle('ui-fullscreen', isFullscreen);
+  root.classList.toggle('ui-windowed', !isFullscreen);
+  root.classList.toggle('ui-reformat', reformat);
+  root.classList.toggle('ui-top-below', topBelow);
+  root.classList.toggle('ui-hide-pip', hidePipViews);
+  root.classList.toggle('ui-narrow', isNarrow);
+  root.classList.toggle('ui-short', isShort);
+  root.classList.toggle('ui-very-short', isVeryShort);
+  root.classList.toggle('ui-garage-drilldown', garageDrilldown);
+  if (!garageDrilldown && garageTabPageOpen) {
+    garageTabPageOpen = false;
+    if (overlayGarage) overlayGarage.classList.remove('is-tab-open');
+  }
+  root.classList.toggle('ui-hide-keyhints', hideKeyHints);
+
+  document.documentElement.style.setProperty('--hud-scale', hudScale.toFixed(3));
+  const areaStr = area >= 1_000_000 ? `${(area / 1_000_000).toFixed(2)}Mpx` : `${Math.round(area / 1000)}Kpx`;
+  uiLayoutSummary = `${tier.toUpperCase()}${reformat ? '-REF' : ''}/${isPortrait ? 'PORT' : 'LAND'}${isFullscreen ? '/FS' : ''} ${areaStr} (${hudScale.toFixed(2)}x)`;
+
+  if (hudMeasureRaf) cancelAnimationFrame(hudMeasureRaf);
+  hudMeasureRaf = requestAnimationFrame(() => {
+    hudMeasureRaf = 0;
+    syncHudTopBottom();
+  });
+}
+
+function handleResize() {
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
+  const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+  const maxW = w >= h ? MAX_GAME_RENDER_LONG : MAX_GAME_RENDER_SHORT;
+  const maxH = w >= h ? MAX_GAME_RENDER_SHORT : MAX_GAME_RENDER_LONG;
+  const resScale = Math.min(1, maxW / Math.max(1, w * rawDpr), maxH / Math.max(1, h * rawDpr));
+  const effectiveDpr = rawDpr * resScale;
+
+  renderer3d.resize(w, h, effectiveDpr);
+  cornerViews.resize(w * 0.25, h * 0.25, effectiveDpr);
+  driverMonitor.setViewportMetrics(w, h, effectiveDpr);
+  document.documentElement.style.setProperty(
+    '--screen-aspect',
+    String(Math.max(0.45, Math.min(2.6, w / h)))
+  );
+  applyResponsiveHudLayout(w, h);
 }
 
 window.addEventListener('resize', handleResize);
+document.addEventListener('fullscreenchange', handleResize);
 handleResize();
 
 // Keyboard Controls
@@ -973,6 +1176,11 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (garageOpen) {
+    if (code === 'Escape' && garageTabPageOpen) {
+      garageTabPageOpen = false;
+      if (overlayGarage) overlayGarage.classList.remove('is-tab-open');
+      return;
+    }
     if (code === 'Escape' || code === 'Enter') {
       closeGarage();
     }
@@ -1041,6 +1249,10 @@ window.addEventListener('keydown', (e) => {
   } else if (code === 'KeyH') {
     if (isKeyMode() && !e.repeat) toggleProjectedPathView();
   } else if (code === 'KeyP' || code === 'Escape') {
+    if (state.mode === 'paused' && pauseDebugPageOpen) {
+      closePauseDebugPage();
+      return;
+    }
     if (state.mode === 'playing' || state.mode === 'paused') {
       if (state.mode === 'paused') driverMonitor.lastPauseReason = null;
       state.togglePause();
@@ -1184,14 +1396,6 @@ if (btnPauseBbox) {
     syncPauseSettings();
   });
 }
-if (btnPausePip) {
-  btnPausePip.addEventListener('click', () => {
-    const next = state.config.pipView === 'wide' ? 'standard' : 'wide';
-    state.saveConfig({ pipView: next });
-    syncPauseSettings();
-    renderGarageOptions();
-  });
-}
 if (btnPauseBiome) {
   btnPauseBiome.addEventListener('click', () => {
     state.cycleBiomeLive();
@@ -1232,6 +1436,12 @@ if (btnPauseTelemetry) {
 }
 if (btnPauseDebug) {
   btnPauseDebug.addEventListener('click', toggleDebugView);
+}
+if (btnPauseDebugInfo) {
+  btnPauseDebugInfo.addEventListener('click', openPauseDebugPage);
+}
+if (btnPauseDebugBack) {
+  btnPauseDebugBack.addEventListener('click', closePauseDebugPage);
 }
 if (btnPausePath) {
   btnPausePath.addEventListener('click', toggleProjectedPathView);
@@ -1623,25 +1833,7 @@ function updateHUD(fpsVal) {
 
   // Driver Monitor & Hazard Warning Banner sync
   syncDriverMiniPanel();
-  if (debugOverlay) {
-    debugOverlay.classList.toggle('hidden', !showDebugView);
-    if (showDebugView && debugOverlayBody) {
-      const p = state.player;
-      const modeLabel = driverMonitor.cameraActive ? driverMonitor.controlMode.toUpperCase() : 'KEY-ONLY';
-      debugOverlayBody.textContent = [
-        `STATE   : ${state.mode.toUpperCase()}`,
-        `MODE    : ${modeLabel}`,
-        `CAM     : ${driverMonitor.cameraActive ? 'ON' : 'OFF'} (${driverMonitor.vision.status})`,
-        `FPS     : ${fpsVal} | CAM ${driverMonitor.gestureFps}`,
-        `INFER   : ${driverMonitor.lastInferenceMs.toFixed(1)} ms`,
-        `STEER   : ${p ? p.steerAngle.toFixed(2) : '0.00'} (lock=${Boolean(p && p.steerLockedStraight)})`,
-        `HANDS   : ${driverMonitor.detectedHandCount} | LOOK=${driverMonitor.isLooking}`,
-        `POS     : x=${p ? p.x.toFixed(2) : '0'} z=${p ? p.z.toFixed(1) : '0'}`,
-        `SPEED   : ${p ? Math.round(p.speed * 3.6) : 0} km/h`,
-        `NPCS    : ${Array.isArray(state.rivals) ? state.rivals.length : 0} | BBOX=${state.config.showNpcBoundingBoxes ? 'ON' : 'OFF'}`,
-      ].join('\n');
-    }
-  }
+  syncDebugPanels(fpsVal);
   if (driverWarningBanner) {
     const wb = driverMonitor.warningBanner;
     driverWarningBanner.classList.toggle('hidden', !wb.active);
@@ -1746,7 +1938,9 @@ function loop(now) {
   checkRuntimeHealth(dt);
   pipeline.tickScroll(state);
   renderer3d.render(state);
-  cornerViews.render(state);
+  if (!hidePipViews) {
+    cornerViews.render(state);
+  }
 
   // Immediately sync overlays if game mode transitioned
   if (state.mode !== lastMode) {

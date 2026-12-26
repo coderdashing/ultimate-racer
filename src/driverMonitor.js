@@ -613,6 +613,10 @@ export class DriverMonitor {
     this.vision = new VisionTrackers();
     this.lastTrackOverlay = null;
     this.barYawDeg = 0;
+    this.screenWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    this.screenHeight = typeof window !== 'undefined' ? window.innerHeight : 720;
+    this.screenAspect = this.screenWidth / Math.max(1, this.screenHeight);
+    this.screenDpr = 1;
 
     this.enabled = false;
     this.cameraActive = false;
@@ -635,6 +639,8 @@ export class DriverMonitor {
     this.fbInferenceSamples = [];
     this.lastInferenceMs = 0;
     this.lastTelemetryTextMs = 0;
+    this.lastBgFaceCheckMs = 0;
+    this.lastBgFaceEngaged = true;
 
     // Gesture calibration & live outputs
     this.gestureBaseline = null;
@@ -705,6 +711,32 @@ export class DriverMonitor {
     return profile;
   }
 
+  setViewportMetrics(width, height, dpr = 1) {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+    this.screenWidth = width;
+    this.screenHeight = height;
+    this.screenAspect = width / Math.max(1, height);
+    this.screenDpr = Math.max(1, Math.min(2, dpr || 1));
+    this.vision.setScreenAspect(this.screenAspect);
+  }
+
+  syncOverlayCanvas(canvas) {
+    if (!canvas) return;
+    const cssW = canvas.clientWidth || canvas.width || 160;
+    const cssH = canvas.clientHeight || canvas.height || 120;
+    if (cssW <= 0 || cssH <= 0) return;
+    const rawW = cssW * this.screenDpr;
+    const rawH = cssH * this.screenDpr;
+    const longEdge = Math.max(rawW, rawH);
+    const scale = longEdge > 640 ? 640 / longEdge : longEdge < 64 ? 64 / Math.max(1, longEdge) : 1;
+    const targetW = Math.max(1, Math.round(rawW * scale));
+    const targetH = Math.max(1, Math.round(rawH * scale));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+  }
+
   recordFrameDt(dt) {
     if (dt <= 0) return;
     this.frameDtSamples.push(dt);
@@ -755,6 +787,8 @@ export class DriverMonitor {
     this.fbInferenceSamples = [];
     this.lastTelemetryTextMs = 0;
     this.metricsLabel = '';
+    this.lastBgFaceCheckMs = 0;
+    this.lastBgFaceEngaged = true;
   }
 
   needsCalibration() {
@@ -781,6 +815,8 @@ export class DriverMonitor {
     this.fbInferenceSamples = [];
     this.lastTelemetryTextMs = 0;
     this.metricsLabel = '';
+    this.lastBgFaceCheckMs = 0;
+    this.lastBgFaceEngaged = true;
   }
 
   cancelCalibration() {
@@ -831,11 +867,12 @@ export class DriverMonitor {
         } else if (!left || !right) {
           status = 'Show both hands — only 1 hand detected';
         } else {
+          const aspectScale = res.aspectScale || 1;
           const rawSpanX = right.mx - left.mx;
           const dy = right.my - left.my;
           const barDepth = (left.palmSpan - right.palmSpan) / Math.max(0.04, left.palmSpan + right.palmSpan);
           const zDiff = right.mz - left.mz;
-          const wheelAngle = Math.atan2(dy, Math.max(0.06, rawSpanX));
+          const wheelAngle = Math.atan2(dy, Math.max(0.06, rawSpanX * aspectScale));
           const angleDeg = (wheelAngle * 180) / Math.PI;
           const absAngleDeg = Math.abs(angleDeg);
 
@@ -1258,34 +1295,49 @@ export class DriverMonitor {
 
   drawTrackingOverlay(canvas) {
     if (!canvas) return;
+    this.syncOverlayCanvas(canvas);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const w = canvas.width;
     const h = canvas.height;
+    const minDim = Math.min(w, h);
     ctx.clearRect(0, 0, w, h);
 
     if (!this.cameraActive) return;
 
     if (this.vision.status === 'loading') {
+      const barH = Math.max(18, Math.round(minDim * 0.16));
+      const fontSize = Math.max(9, Math.round(minDim * 0.085));
       ctx.fillStyle = 'rgba(5, 2, 18, 0.72)';
-      ctx.fillRect(0, h - 18, w, 18);
+      ctx.fillRect(0, h - barH, w, barH);
       ctx.fillStyle = '#00f5ff';
-      ctx.font = 'bold 9px ui-monospace, monospace';
+      ctx.font = `bold ${fontSize}px ui-monospace, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText('LOADING AI TRACKER...', w * 0.5, h - 6);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LOADING AI TRACKER...', w * 0.5, h - barH * 0.5);
+      ctx.textBaseline = 'alphabetic';
       return;
     }
 
     const ov = this.lastTrackOverlay;
     if (!ov) return;
 
+    // Exact object-fit: cover mapping from normalized mirrored video coords to overlay canvas pixels
+    const vw = (this.videoEl && this.videoEl.videoWidth) || w;
+    const vh = (this.videoEl && this.videoEl.videoHeight) || h;
+    const coverScale = Math.max(w / Math.max(1, vw), h / Math.max(1, vh));
+    const offX = (w - vw * coverScale) * 0.5;
+    const offY = (h - vh * coverScale) * 0.5;
+    const mapX = (mx) => mx * vw * coverScale + offX;
+    const mapY = (my) => my * vh * coverScale + offY;
+
     // Draw subtle straight-alignment guide when calibrating
     if (this.calibrating) {
       const guideColor = this.calibrationIsStraight ? '#39ff88' : 'rgba(255, 212, 59, 0.72)';
       ctx.save();
       ctx.strokeStyle = guideColor;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = Math.max(1.5, minDim * 0.012);
+      ctx.setLineDash([Math.max(4, minDim * 0.03), Math.max(4, minDim * 0.03)]);
       if (ov.kind === 'hand') {
         ctx.beginPath();
         ctx.moveTo(w * 0.08, h * 0.5);
@@ -1304,6 +1356,9 @@ export class DriverMonitor {
       ctx.restore();
     }
 
+    const barH = Math.max(3, Math.round(h * 0.03));
+    const barY = h - barH - Math.max(2, Math.round(h * 0.02));
+
     if (ov.kind === 'hand') {
       const { left, right, modeLabel, steer } = ov;
       const color = this.calibrating
@@ -1315,13 +1370,14 @@ export class DriverMonitor {
         : '#00f5ff';
       if (left && right) {
         ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(2, w * 0.02);
+        ctx.lineWidth = Math.max(2, minDim * 0.02);
         ctx.beginPath();
-        ctx.moveTo(left.mx * w, left.my * h);
-        ctx.lineTo(right.mx * w, right.my * h);
+        ctx.moveTo(mapX(left.mx), mapY(left.my));
+        ctx.lineTo(mapX(right.mx), mapY(right.my));
         ctx.stroke();
       }
-      const r = Math.max(4, Math.min(w, h) * 0.07);
+      const r = Math.max(4, minDim * 0.065);
+      const lmDotR = Math.max(1.5, minDim * 0.015);
       for (const hPt of [left, right]) {
         if (!hPt) continue;
         // Draw all 21 hand landmarks when available
@@ -1330,35 +1386,42 @@ export class DriverMonitor {
           for (let i = 0; i < hPt.landmarks.length; i++) {
             const pt = hPt.landmarks[i];
             ctx.beginPath();
-            ctx.arc(pt.mx * w, pt.my * h, 1.5, 0, Math.PI * 2);
+            ctx.arc(mapX(pt.mx), mapY(pt.my), lmDotR, 0, Math.PI * 2);
             ctx.fill();
           }
         }
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.arc(hPt.mx * w, hPt.my * h, r, 0, Math.PI * 2);
+        ctx.arc(mapX(hPt.mx), mapY(hPt.my), r, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = Math.max(1.25, minDim * 0.01);
         ctx.stroke();
       }
       if (modeLabel) {
+        const fontSize = Math.max(9, Math.round(minDim * 0.11));
+        const label = modeLabel === 'CALIB' ? 'CALIB' : modeLabel === 'HANDLEBAR' ? 'BAR' : 'WHEEL';
+        ctx.font = `bold ${fontSize}px ui-monospace, monospace`;
+        const padX = Math.max(4, Math.round(minDim * 0.04));
+        const boxH = Math.round(fontSize * 1.45);
+        const boxW = Math.min(w - 4, Math.ceil(ctx.measureText(label).width) + padX * 2);
         ctx.fillStyle = 'rgba(5, 2, 18, 0.72)';
-        ctx.fillRect(2, 2, Math.min(w - 4, 62), 14);
+        ctx.fillRect(2, 2, boxW, boxH);
         ctx.fillStyle = color;
-        ctx.font = 'bold 9px ui-monospace, monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(modeLabel === 'CALIB' ? 'CALIB' : modeLabel === 'HANDLEBAR' ? 'BAR' : 'WHEEL', 6, 12);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 2 + padX, 2 + boxH * 0.5);
+        ctx.textBaseline = 'alphabetic';
       }
       // Small steer gauge at bottom
       const mid = w * 0.5;
       const span = w * 0.42;
       const frac = Math.max(-1, Math.min(1, (steer || 0) / 1.45));
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.fillRect(mid - span, h - 5, span * 2, 3);
+      ctx.fillRect(mid - span, barY, span * 2, barH);
       ctx.fillStyle = color;
-      if (frac >= 0) ctx.fillRect(mid, h - 5, span * frac, 3);
-      else ctx.fillRect(mid + span * frac, h - 5, -span * frac, 3);
+      if (frac >= 0) ctx.fillRect(mid, barY, span * frac, barH);
+      else ctx.fillRect(mid + span * frac, barY, -span * frac, barH);
     } else if (ov.kind === 'head') {
       const { face, steer } = ov;
       const headColor = this.calibrating
@@ -1368,28 +1431,28 @@ export class DriverMonitor {
         : '#ff2bd6';
       if (face && face.detected) {
         // Position-free head indicator: follows your head anywhere in frame
-        const nx = face.noseX * w;
-        const ny = face.noseY * h;
-        const radius = Math.max(7, Math.min(w, h) * 0.11);
+        const nx = mapX(face.noseX);
+        const ny = mapY(face.noseY);
+        const radius = Math.max(7, minDim * 0.11);
         ctx.strokeStyle = headColor;
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = Math.max(1.8, minDim * 0.016);
         ctx.beginPath();
         ctx.arc(nx, ny, radius, 0, Math.PI * 2);
         ctx.stroke();
 
         ctx.fillStyle = this.calibrating && this.calibrationIsStraight ? '#39ff88' : '#00f5ff';
         ctx.beginPath();
-        ctx.arc(nx, ny, 2.5, 0, Math.PI * 2);
+        ctx.arc(nx, ny, Math.max(2.5, minDim * 0.024), 0, Math.PI * 2);
         ctx.fill();
       }
       const mid = w * 0.5;
       const span = w * 0.42;
       const frac = Math.max(-1, Math.min(1, (steer || 0) / 1.45));
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.fillRect(mid - span, h - 5, span * 2, 3);
+      ctx.fillRect(mid - span, barY, span * 2, barH);
       ctx.fillStyle = headColor;
-      if (frac >= 0) ctx.fillRect(mid, h - 5, span * frac, 3);
-      else ctx.fillRect(mid + span * frac, h - 5, -span * frac, 3);
+      if (frac >= 0) ctx.fillRect(mid, barY, span * frac, barH);
+      else ctx.fillRect(mid + span * frac, barY, -span * frac, barH);
     }
   }
 
@@ -1434,6 +1497,7 @@ export class DriverMonitor {
           this.regripHoldTimer = 0.35;
           this.hadTwoHands = true;
           this.oneHandHoldTimer = 0;
+          const aspectScale = res.aspectScale || 1;
           const rawSpanX = right.mx - left.mx;
           const dy = right.my - left.my;
           const barDepth = (left.palmSpan - right.palmSpan) / Math.max(0.04, left.palmSpan + right.palmSpan);
@@ -1447,7 +1511,7 @@ export class DriverMonitor {
               mlHand: {
                 spanX: Math.max(0.14, rawSpanX),
                 dy,
-                wheelAngle: Math.atan2(dy, Math.max(0.08, rawSpanX)),
+                wheelAngle: Math.atan2(dy, Math.max(0.08, rawSpanX * aspectScale)),
                 barDepth,
                 zDiff,
                 midX,
@@ -1464,13 +1528,13 @@ export class DriverMonitor {
 
           let steerSignal;
           if (isWheel) {
-            const wheelAngle = Math.atan2(dy, Math.max(0.06, rawSpanX));
+            const wheelAngle = Math.atan2(dy, Math.max(0.06, rawSpanX * aspectScale));
             steerSignal = (wheelAngle - base.wheelAngle) * 3.8;
             this.barYawDeg = 0;
             this.lastGestureLabel = 'WHEEL';
           } else {
             // Full ±90° (-π/2 .. +π/2) horizontal handlebar yaw angle from X-Z vector (position-free)
-            const barYaw = Math.atan2(depthVec * 1.25, Math.max(0.015, rawSpanX));
+            const barYaw = Math.atan2(depthVec * 1.25, Math.max(0.015, rawSpanX * aspectScale));
             this.barYawDeg = Math.round((barYaw * 180) / Math.PI);
             const normYaw = barYaw / (Math.PI * 0.5); // -1.0 at -90°, +1.0 at +90°
             steerSignal = normYaw * 1.45;
@@ -1968,16 +2032,27 @@ export class DriverMonitor {
       }
       if (this.vision.status === 'ready') {
         const nowMs = performance.now();
-        let engaged = false;
+        let engaged = this.lastBgFaceEngaged;
         if (this.controlMode === 'head' && this.lastTrackOverlay && this.lastTrackOverlay.kind === 'head') {
           const face = this.lastTrackOverlay.face;
           engaged = Boolean(face && face.detected && Math.abs(face.yawProxy) < 0.55);
+          this.lastBgFaceEngaged = engaged;
+        } else if (this.controlMode === 'hand') {
+          // Throttle background FaceLandmarker check in Hand mode (~5 Hz) to avoid running
+          // both ML models on every webcam frame and hurting Hand-mode FPS.
+          if (nowMs - this.lastBgFaceCheckMs >= 200) {
+            this.lastBgFaceCheckMs = nowMs;
+            const face = this.vision.detectFace(this.videoEl, nowMs);
+            engaged = Boolean(face && face.detected && Math.abs(face.yawProxy) < 0.55);
+            this.lastBgFaceEngaged = engaged;
+          }
         } else {
           const face = this.vision.detectFace(this.videoEl, nowMs);
           if (this.controlMode === 'key') {
             this.lastInferenceMs = this.vision.avgFaceInferenceMs;
           }
           engaged = Boolean(face && face.detected && Math.abs(face.yawProxy) < 0.55);
+          this.lastBgFaceEngaged = engaged;
         }
         this.lastHumanDetected = engaged;
         this.isLooking = engaged;
