@@ -11,7 +11,11 @@ import {
   KART_COLORS,
   LANDSCAPE_DETAILS,
   LIMITED_EDITIONS,
+  NPC_SPEED_ORDER,
+  NPC_SPEED_TIERS,
   PIP_MODES,
+  SPEED_TIER_ORDER,
+  SPEED_TIERS,
   TRAIL_STYLES,
 } from './gameState.js';
 import { Renderer3D } from './renderer3d.js';
@@ -46,6 +50,16 @@ const activePowerupsEl = document.getElementById('active-powerups');
 const cornerDisclaimer = document.getElementById('corner-disclaimer');
 const btnMute = document.getElementById('btn-mute');
 const btnBboxToggle = document.getElementById('btn-bbox-toggle');
+const btnPathToggle = document.getElementById('btn-path-toggle');
+const hudSpeedGearPill = document.getElementById('hud-speed-gear-pill');
+const hudSpeedTier = document.getElementById('hud-speed-tier');
+const btnSpeedDown = document.getElementById('btn-speed-down');
+const btnSpeedUp = document.getElementById('btn-speed-up');
+const btnActLeft = document.getElementById('btn-act-left');
+const btnActRight = document.getElementById('btn-act-right');
+const btnActDrift = document.getElementById('btn-act-drift');
+const btnActBrake = document.getElementById('btn-act-brake');
+const btnActGas = document.getElementById('btn-act-gas');
 const hudLanePill = document.getElementById('hud-lane-pill');
 const hudLaneVal = document.getElementById('hud-lane-val');
 const hudProxPill = document.getElementById('hud-prox-pill');
@@ -56,6 +70,13 @@ const overlayStart = document.getElementById('overlay-start');
 const overlayPause = document.getElementById('overlay-pause');
 const overlayGameOver = document.getElementById('overlay-gameover');
 const overlayGarage = document.getElementById('overlay-garage');
+const overlayDirections = document.getElementById('overlay-directions');
+const btnDirectionsCorner = document.getElementById('btn-directions-corner');
+const btnOpenDirections = document.getElementById('btn-open-directions');
+const btnDirectionsPause = document.getElementById('btn-directions-pause');
+const btnDirectionsClose = document.getElementById('btn-directions-close');
+const btnDebugCorner = document.getElementById('btn-debug-corner');
+const btnTelemetryCorner = document.getElementById('btn-telemetry-corner');
 const btnGarageBack = document.getElementById('btn-garage-back');
 const garageDrillTitle = document.getElementById('garage-drill-title');
 const overlayDriverDialog = document.getElementById('overlay-driver-dialog');
@@ -102,6 +123,8 @@ const btnPausePath = document.getElementById('btn-pause-path');
 const btnGaragePath = document.getElementById('btn-garage-path');
 const btnTitlePause = document.getElementById('btn-title-pause');
 const pauseOptDifficulty = document.getElementById('pause-opt-difficulty');
+const pauseOptSpeed = document.getElementById('pause-opt-speed');
+const pauseOptNpcSpeed = document.getElementById('pause-opt-npc-speed');
 
 // Title, HUD Power-Up & Control Mode DOM refs
 const btnUsePowerup = document.getElementById('btn-use-powerup');
@@ -109,6 +132,10 @@ const hudControlModeBadge = document.getElementById('hud-control-mode-badge');
 const hudControlModeIcon = document.getElementById('hud-control-mode-icon');
 const hudControlModeText = document.getElementById('hud-control-mode-text');
 const btnTitleCamera = document.getElementById('btn-title-camera');
+const titleOptSpeed = document.getElementById('title-opt-speed');
+const titleOptNpcSpeed = document.getElementById('title-opt-npc-speed');
+const titleOptDifficulty = document.getElementById('title-opt-difficulty');
+const titleDifficultyDesc = document.getElementById('title-difficulty-desc');
 const titleModeGroup = document.getElementById('title-mode-group');
 const btnTitlePreview = document.getElementById('btn-title-preview');
 const btnTitleDebug = document.getElementById('btn-title-debug');
@@ -165,6 +192,8 @@ window.neonKartDriverMonitor = driverMonitor;
 let garageOpen = false;
 let garageTabPageOpen = false;
 let modeBeforeGarage = 'start';
+let directionsOpen = false;
+let modeBeforeDirections = 'start';
 let driverDialogOpen = false;
 let driverDialogAnswered = false;
 let cameraContinueDialogOpen = false;
@@ -173,17 +202,12 @@ let calibrationAction = 'start'; // 'start' | 'resume' | 'pause'
 let startRaceAfterDialog = false;
 let selectedContinueMode = 'key';
 let showTitlePreview = true;
-let showTelemetryPanel = true;
+let showTelemetryPanel = false;
 let showDebugView = false;
 let pauseDebugPageOpen = false;
 let hidePipViews = false;
 
-function isKeyMode() {
-  return driverMonitor.controlMode === 'key';
-}
-
 function toggleTelemetryView() {
-  if (!driverMonitor.cameraActive) return;
   showTelemetryPanel = !showTelemetryPanel;
   syncDriverMiniPanel();
   syncPauseSettings();
@@ -192,7 +216,9 @@ function toggleTelemetryView() {
 
 function formatDebugText(fpsVal) {
   const p = state.player;
+  const tier = state.getSpeedTier();
   const modeLabel = driverMonitor.cameraActive ? driverMonitor.controlMode.toUpperCase() : 'KEY-ONLY';
+  const throttleTxt = p && p.throttleState < 0 ? 'BRAKE' : p && p.throttleState > 0 ? 'GAS' : 'CRUISE';
   return [
     `STATE   : ${state.mode.toUpperCase()}`,
     `MODE    : ${modeLabel}`,
@@ -204,13 +230,17 @@ function formatDebugText(fpsVal) {
     `STEER   : ${p ? p.steerAngle.toFixed(2) : '0.00'} (lock=${Boolean(p && p.steerLockedStraight)})`,
     `HANDS   : ${driverMonitor.detectedHandCount} | LOOK=${driverMonitor.isLooking}`,
     `POS     : x=${p ? p.x.toFixed(2) : '0'} z=${p ? p.z.toFixed(1) : '0'}`,
-    `SPEED   : ${p ? Math.round(p.speed * 3.6) : 0} km/h`,
-    `NPCS    : ${Array.isArray(state.rivals) ? state.rivals.length : 0} | BBOX=${state.config.showNpcBoundingBoxes ? 'ON' : 'OFF'}`,
+    `SPEED   : ${p ? Math.round(p.speed * 3.6) : 0} km/h (${tier.label} · ${throttleTxt})`,
+    `NPCS    : ${Array.isArray(state.rivals) ? state.rivals.length : 0} (${state.getNpcSpeedTier().label} ${state.getNpcSpeedTier().mult}x) | BBOX=${state.config.showNpcBoundingBoxes ? 'ON' : 'OFF'}`,
   ].join('\n');
 }
 
 function syncDebugPanels(fpsVal = currentFps) {
   if (debugOverlay) debugOverlay.classList.toggle('hidden', !showDebugView);
+  if (btnDebugCorner) {
+    btnDebugCorner.classList.toggle('active', showDebugView);
+    btnDebugCorner.setAttribute('aria-pressed', String(showDebugView));
+  }
   if (pauseDebugPanel) pauseDebugPanel.classList.toggle('hidden', !pauseDebugPageOpen);
   if (overlayPause) overlayPause.classList.toggle('is-debug-open', pauseDebugPageOpen);
   if ((showDebugView && debugOverlayBody) || (pauseDebugPageOpen && pauseDebugBody)) {
@@ -238,10 +268,128 @@ function toggleDebugView() {
   state.showToast(`DEBUG VIEW: ${showDebugView ? 'ON' : 'OFF'}`, showDebugView ? '#39ff88' : '#00f5ff', 1.1);
 }
 
+function syncPathButton() {
+  if (!btnPathToggle) return;
+  const on = state.config.showProjectedPath !== false;
+  btnPathToggle.textContent = on ? 'PATH: ON' : 'PATH: OFF';
+  btnPathToggle.classList.toggle('active', on);
+  btnPathToggle.setAttribute('aria-pressed', String(on));
+}
+
 function toggleProjectedPathView() {
   state.toggleProjectedPath();
+  syncPathButton();
   syncPauseSettings();
   renderGarageOptions();
+}
+
+function syncSpeedTierUI() {
+  const tier = state.getSpeedTier();
+  if (hudSpeedTier) {
+    hudSpeedTier.textContent = tier.label;
+    hudSpeedTier.style.color = tier.color;
+  }
+  if (hudSpeedGearPill) {
+    hudSpeedGearPill.textContent = tier.label;
+    hudSpeedGearPill.style.color = tier.color;
+    hudSpeedGearPill.style.borderColor = tier.color;
+  }
+  syncTitleRaceSetup();
+}
+
+function syncTitleRaceSetup() {
+  if (titleOptSpeed) {
+    titleOptSpeed.innerHTML = '';
+    const activeTier = state.getSpeedTier().id;
+    for (const id of SPEED_TIER_ORDER) {
+      const t = SPEED_TIERS[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chip-btn${t.id === activeTier ? ' active' : ''}`;
+      btn.textContent = t.label;
+      btn.title = `${t.label} (${t.range})`;
+      btn.addEventListener('click', () => {
+        state.setSpeedTier(t.id, false);
+        syncSpeedTierUI();
+        syncPauseSettings();
+        renderGarageOptions();
+      });
+      titleOptSpeed.appendChild(btn);
+    }
+  }
+  if (titleOptNpcSpeed) {
+    titleOptNpcSpeed.innerHTML = '';
+    const activeNpc = state.getNpcSpeedTier().id;
+    for (const id of NPC_SPEED_ORDER) {
+      const n = NPC_SPEED_TIERS[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chip-btn${n.id === activeNpc ? ' active' : ''}`;
+      btn.textContent = n.label;
+      btn.title = n.desc;
+      btn.addEventListener('click', () => {
+        state.setNpcSpeedTier(n.id, false);
+        syncTitleRaceSetup();
+        syncPauseSettings();
+        renderGarageOptions();
+      });
+      titleOptNpcSpeed.appendChild(btn);
+    }
+  }
+  if (titleOptDifficulty) {
+    titleOptDifficulty.innerHTML = '';
+    const activeDiff = DIFFICULTY_LEVELS[state.config.difficulty] || DIFFICULTY_LEVELS.pro;
+    const activeNpc = state.getNpcSpeedTier();
+    for (const d of Object.values(DIFFICULTY_LEVELS)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chip-btn${d.id === activeDiff.id ? ' active' : ''}`;
+      btn.textContent = d.label;
+      btn.title = d.desc || d.label;
+      btn.addEventListener('click', () => {
+        state.saveConfig({ difficulty: d.id });
+        syncTitleRaceSetup();
+        syncPauseSettings();
+        renderGarageOptions();
+      });
+      titleOptDifficulty.appendChild(btn);
+    }
+    if (titleDifficultyDesc) {
+      titleDifficultyDesc.textContent = `NPC ${activeNpc.label} (${activeNpc.mult}x) · ${activeDiff.label}: ${activeDiff.desc}`;
+    }
+  }
+}
+
+function selectDirectionsTab(modeKey) {
+  const target = modeKey === 'hand' || modeKey === 'head' ? modeKey : 'key';
+  if (!overlayDirections) return;
+  overlayDirections.querySelectorAll('[data-dir-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.dirTab === target);
+  });
+  overlayDirections.querySelectorAll('.directions-pane').forEach((pane) => {
+    pane.classList.toggle('active', pane.id === `dir-pane-${target}`);
+  });
+}
+
+function openDirections(tabMode = null) {
+  if (directionsOpen) return;
+  modeBeforeDirections = state.mode;
+  if (state.mode === 'playing') {
+    state.mode = 'paused';
+  }
+  directionsOpen = true;
+  const activeMode = tabMode || (driverMonitor.cameraActive ? driverMonitor.controlMode : 'key');
+  selectDirectionsTab(activeMode);
+  syncOverlays();
+}
+
+function closeDirections() {
+  if (!directionsOpen) return;
+  directionsOpen = false;
+  if (modeBeforeDirections === 'playing') {
+    state.mode = 'playing';
+  }
+  syncOverlays();
 }
 
 // Runtime health monitoring state (stuck vehicle / NPCs / broken power-ups)
@@ -345,7 +493,7 @@ function canPauseGame() {
 }
 
 function checkRuntimeHealth(dt) {
-  const anyModal = garageOpen || driverDialogOpen || cameraContinueDialogOpen || calibrationOpen;
+  const anyModal = garageOpen || directionsOpen || driverDialogOpen || cameraContinueDialogOpen || calibrationOpen;
   if (state.mode !== 'playing' || anyModal) {
     playerStallTimer = 0;
     npcStallTimer = 0;
@@ -428,9 +576,9 @@ function checkRuntimeHealth(dt) {
 }
 
 const GESTURE_HINTS = {
-  key: 'Keyboard mode: A/D or ←/→ steer · Shift/Space drift · W/E or ⚡ button for power-up.',
-  hand: 'Hand mode: Rotate/sweep to steer · Both hands UP = power-up · Remove 1 grip = toggle boxes · Push DOWN = pause.',
-  head: 'Head mode: Turn head left/right to steer · UP = power-up · BACK = pause · DOWN = toggle boxes.',
+  key: 'Key mode: A/D or ←/→ steer · Shift/Space drift · S/↓ brake · Q gas · 1-5 or −/+ gear · W/E item. All actions work as buttons too!',
+  hand: 'Hand mode: Tilt/sweep hands to steer · UP = item · Release 1 grip = BBox · Push DOWN = pause · Use HUD buttons for speed/drift/tools.',
+  head: 'Head mode: Turn head left/right to steer · UP = item · DOWN = BBox · BACK = pause · Use HUD buttons for speed/drift/tools.',
 };
 
 const CONTROL_MODE_META = {
@@ -443,6 +591,16 @@ const input = {
   left: false,
   right: false,
   drift: false,
+  brake: false,
+  accel: false,
+};
+
+const buttonInput = {
+  left: false,
+  right: false,
+  drift: false,
+  brake: false,
+  accel: false,
 };
 
 function syncControlModeUI() {
@@ -587,11 +745,9 @@ function syncPauseSettings() {
     }
   }
   if (pauseRowTelemetry && btnPauseTelemetry) {
-    pauseRowTelemetry.classList.toggle('hidden', !camOn);
-    if (camOn) {
-      btnPauseTelemetry.textContent = showTelemetryPanel ? 'ON' : 'OFF';
-      btnPauseTelemetry.classList.toggle('active', showTelemetryPanel);
-    }
+    pauseRowTelemetry.classList.remove('hidden');
+    btnPauseTelemetry.textContent = showTelemetryPanel ? 'ON' : 'OFF';
+    btnPauseTelemetry.classList.toggle('active', showTelemetryPanel);
   }
   if (btnPauseDebug) {
     btnPauseDebug.textContent = showDebugView ? 'ON' : 'OFF';
@@ -603,6 +759,44 @@ function syncPauseSettings() {
     btnPausePath.textContent = on ? 'ON' : 'OFF';
     btnPausePath.classList.toggle('active', on);
   }
+  if (pauseOptSpeed) {
+    pauseOptSpeed.innerHTML = '';
+    const activeTier = state.getSpeedTier().id;
+    for (const id of SPEED_TIER_ORDER) {
+      const t = SPEED_TIERS[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chip-btn${t.id === activeTier ? ' active' : ''}`;
+      btn.textContent = t.label;
+      btn.title = `${t.label} (${t.range})`;
+      btn.addEventListener('click', () => {
+        state.setSpeedTier(t.id, true);
+        syncSpeedTierUI();
+        syncPauseSettings();
+        renderGarageOptions();
+      });
+      pauseOptSpeed.appendChild(btn);
+    }
+  }
+  if (pauseOptNpcSpeed) {
+    pauseOptNpcSpeed.innerHTML = '';
+    const activeNpc = state.getNpcSpeedTier().id;
+    for (const id of NPC_SPEED_ORDER) {
+      const n = NPC_SPEED_TIERS[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chip-btn${n.id === activeNpc ? ' active' : ''}`;
+      btn.textContent = n.label;
+      btn.title = n.desc;
+      btn.addEventListener('click', () => {
+        state.setNpcSpeedTier(n.id, true);
+        syncTitleRaceSetup();
+        syncPauseSettings();
+        renderGarageOptions();
+      });
+      pauseOptNpcSpeed.appendChild(btn);
+    }
+  }
   if (pauseOptDifficulty) {
     pauseOptDifficulty.innerHTML = '';
     for (const d of Object.values(DIFFICULTY_LEVELS)) {
@@ -610,8 +804,10 @@ function syncPauseSettings() {
       btn.type = 'button';
       btn.className = `chip-btn${d.id === state.config.difficulty ? ' active' : ''}`;
       btn.textContent = d.label;
+      btn.title = d.desc || d.label;
       btn.addEventListener('click', () => {
         state.saveConfig({ difficulty: d.id });
+        syncTitleRaceSetup();
         syncPauseSettings();
         renderGarageOptions();
       });
@@ -622,19 +818,22 @@ function syncPauseSettings() {
 
 function syncOverlays() {
   overlayGarage.classList.toggle('overlay-visible', garageOpen);
+  if (overlayDirections) {
+    overlayDirections.classList.toggle('overlay-visible', !garageOpen && directionsOpen);
+  }
   if (overlayDriverDialog) {
-    overlayDriverDialog.classList.toggle('overlay-visible', !garageOpen && driverDialogOpen);
+    overlayDriverDialog.classList.toggle('overlay-visible', !garageOpen && !directionsOpen && driverDialogOpen);
   }
   if (overlayCameraContinue) {
     overlayCameraContinue.classList.toggle(
       'overlay-visible',
-      !garageOpen && !driverDialogOpen && !calibrationOpen && cameraContinueDialogOpen
+      !garageOpen && !directionsOpen && !driverDialogOpen && !calibrationOpen && cameraContinueDialogOpen
     );
   }
   if (overlayCalibration) {
-    overlayCalibration.classList.toggle('overlay-visible', !garageOpen && calibrationOpen);
+    overlayCalibration.classList.toggle('overlay-visible', !garageOpen && !directionsOpen && calibrationOpen);
   }
-  const anyModal = garageOpen || driverDialogOpen || cameraContinueDialogOpen || calibrationOpen;
+  const anyModal = garageOpen || directionsOpen || driverDialogOpen || cameraContinueDialogOpen || calibrationOpen;
   overlayStart.classList.toggle('overlay-visible', !anyModal && state.mode === 'start');
   overlayPause.classList.toggle('overlay-visible', !anyModal && state.mode === 'paused');
   overlayGameOver.classList.toggle('overlay-visible', !anyModal && state.mode === 'gameover');
@@ -763,13 +962,19 @@ function closeDriverDialog() {
 function syncDriverMiniPanel() {
   if (!driverMiniPanel) return;
   const active = driverMonitor.enabled;
-  driverMiniPanel.classList.toggle('hidden', !showTelemetryPanel || !active);
+  const panelVisible = showTelemetryPanel;
+  driverMiniPanel.classList.toggle('hidden', !panelVisible);
+
+  if (btnTelemetryCorner) {
+    btnTelemetryCorner.classList.toggle('active', panelVisible);
+    btnTelemetryCorner.setAttribute('aria-pressed', String(panelVisible));
+  }
 
   const handWarn =
     driverMonitor.cameraActive &&
     driverMonitor.controlMode === 'hand' &&
     (driverMonitor.detectedHandCount === 1 || driverMonitor.noHandsTimer > 0);
-  const hasWarn = !driverMonitor.isLooking || driverMonitor.unresponsiveTimer > 0 || handWarn;
+  const hasWarn = active && (!driverMonitor.isLooking || driverMonitor.unresponsiveTimer > 0 || handWarn);
 
   if (btnDriverGuard) {
     btnDriverGuard.classList.toggle('is-active', active && driverMonitor.cameraActive && driverMonitor.isLooking && !handWarn);
@@ -785,7 +990,7 @@ function syncDriverMiniPanel() {
 
   syncControlModeUI();
 
-  if (!active) return;
+  if (!panelVisible) return;
 
   if (driverVideo && driverMonitor.cameraActive && driverMonitor.stream) {
     if (driverVideo.srcObject !== driverMonitor.stream) {
@@ -796,15 +1001,24 @@ function syncDriverMiniPanel() {
   if (driverCamOffBadge) driverCamOffBadge.classList.toggle('hidden', driverMonitor.cameraActive);
 
   if (driverMiniStatus) {
-    driverMiniStatus.textContent = driverMonitor.statusLabel;
+    const tier = state.getSpeedTier();
+    driverMiniStatus.textContent = driverMonitor.cameraActive
+      ? driverMonitor.statusLabel
+      : `TELEMETRY · ${tier.label}`;
     driverMiniStatus.classList.toggle('is-warn', hasWarn);
     driverMiniStatus.classList.toggle('is-idle', !driverMonitor.cameraActive);
   }
   if (driverMiniMetrics) {
-    const showMetrics = Boolean(driverMonitor.cameraActive && driverMonitor.metricsLabel);
-    driverMiniMetrics.classList.toggle('hidden', !showMetrics);
-    if (showMetrics) {
+    if (driverMonitor.cameraActive && driverMonitor.metricsLabel) {
+      driverMiniMetrics.classList.remove('hidden');
       driverMiniMetrics.textContent = driverMonitor.metricsLabel;
+    } else {
+      const kmh = state.player ? Math.round(state.player.speed * 3.6) : 0;
+      const laneTxt = state.pathPrediction && state.pathPrediction.currentLane
+        ? `L${state.pathPrediction.currentLane}`
+        : 'OFF';
+      driverMiniMetrics.classList.remove('hidden');
+      driverMiniMetrics.textContent = `${kmh} KM/H · ${laneTxt} · ${currentFps} FPS`;
     }
   }
 
@@ -972,9 +1186,23 @@ function renderGarageOptions() {
     state.saveConfig({ landscapeDetail: id })
   );
 
-  buildChipGroup('opt-difficulty', Object.values(DIFFICULTY_LEVELS), state.config.difficulty, (id) =>
-    state.saveConfig({ difficulty: id })
-  );
+  buildChipGroup('opt-speed-tier', Object.values(SPEED_TIERS), state.getSpeedTier().id, (id) => {
+    state.setSpeedTier(id, false);
+    syncSpeedTierUI();
+    syncPauseSettings();
+  });
+
+  buildChipGroup('opt-npc-speed', Object.values(NPC_SPEED_TIERS), state.getNpcSpeedTier().id, (id) => {
+    state.setNpcSpeedTier(id, false);
+    syncTitleRaceSetup();
+    syncPauseSettings();
+  });
+
+  buildChipGroup('opt-difficulty', Object.values(DIFFICULTY_LEVELS), state.config.difficulty, (id) => {
+    state.saveConfig({ difficulty: id });
+    syncTitleRaceSetup();
+    syncPauseSettings();
+  });
 
   buildChipGroup('opt-pip', Object.values(PIP_MODES), state.config.pipView, (id) =>
     state.saveConfig({ pipView: id })
@@ -1187,6 +1415,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (directionsOpen) {
+    if (code === 'Escape' || e.key === '?') {
+      closeDirections();
+    }
+    return;
+  }
+
   if (driverDialogOpen) {
     if (code === 'Escape') {
       closeDriverDialog();
@@ -1209,14 +1444,39 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (e.key === '?' || code === 'F1') {
+    e.preventDefault();
+    openDirections();
+    return;
+  }
+
   if (code === 'ArrowLeft' || code === 'KeyA') {
     input.left = true;
   } else if (code === 'ArrowRight' || code === 'KeyD') {
     input.right = true;
+  } else if (code === 'ArrowDown' || code === 'KeyS') {
+    input.brake = true;
+  } else if (code === 'KeyQ') {
+    input.accel = true;
+  } else if ((code === 'Minus' || code === 'BracketLeft') && !e.repeat) {
+    state.stepSpeedTier(-1);
+    syncSpeedTierUI();
+    syncPauseSettings();
+  } else if ((code === 'Equal' || code === 'BracketRight') && !e.repeat) {
+    state.stepSpeedTier(1);
+    syncSpeedTierUI();
+    syncPauseSettings();
+  } else if (code >= 'Digit1' && code <= 'Digit5' && !e.repeat) {
+    const idx = Number(code.slice(5)) - 1;
+    if (SPEED_TIER_ORDER[idx]) {
+      state.setSpeedTier(SPEED_TIER_ORDER[idx], true);
+      syncSpeedTierUI();
+      syncPauseSettings();
+    }
   } else if (code === 'KeyT') {
-    if (isKeyMode() && driverMonitor.cameraActive && !e.repeat) toggleTelemetryView();
+    if (!e.repeat) toggleTelemetryView();
   } else if (code === 'KeyC') {
-    if (isKeyMode() && !e.repeat) toggleDebugView();
+    if (!e.repeat) toggleDebugView();
   } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'Space') {
     if (state.mode === 'start' && code === 'Space') {
       e.preventDefault();
@@ -1247,7 +1507,7 @@ window.addEventListener('keydown', (e) => {
       safeTriggerItem();
     }
   } else if (code === 'KeyH') {
-    if (isKeyMode() && !e.repeat) toggleProjectedPathView();
+    if (!e.repeat) toggleProjectedPathView();
   } else if (code === 'KeyP' || code === 'Escape') {
     if (state.mode === 'paused' && pauseDebugPageOpen) {
       closePauseDebugPage();
@@ -1275,6 +1535,8 @@ window.addEventListener('keyup', (e) => {
   const code = e.code;
   if (code === 'ArrowLeft' || code === 'KeyA') input.left = false;
   else if (code === 'ArrowRight' || code === 'KeyD') input.right = false;
+  else if (code === 'ArrowDown' || code === 'KeyS') input.brake = false;
+  else if (code === 'KeyQ') input.accel = false;
   else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'Space') input.drift = false;
 });
 
@@ -1360,6 +1622,7 @@ if (btnTitleCamera) {
     if (driverMiniPanel) driverMiniPanel.classList.remove('hidden');
     try {
       await driverMonitor.startCamera(driverVideo, { enrollNow: true });
+      showTelemetryPanel = true;
       driverDialogAnswered = true;
       state.showToast('CAMERA ON · HAND/HEAD UNLOCKED', '#39ff88', 1.6);
     } catch (err) {
@@ -1578,6 +1841,7 @@ if (btnDriverYes) {
     if (driverMiniPanel) driverMiniPanel.classList.remove('hidden');
     try {
       await driverMonitor.startCamera(driverVideo, { enrollNow: true, reuseStream: true });
+      showTelemetryPanel = true;
       driverMonitor.setControlMode(chosenMode);
       state.showToast(`CAMERA ON · ${CONTROL_MODE_META[driverMonitor.controlMode].label} MODE`, '#39ff88', 1.6);
     } catch (err) {
@@ -1657,6 +1921,7 @@ function syncBboxButton() {
   const on = Boolean(state.config.showNpcBoundingBoxes);
   btnBboxToggle.textContent = on ? 'BBOX: ON' : 'BBOX: OFF';
   btnBboxToggle.classList.toggle('active', on);
+  btnBboxToggle.setAttribute('aria-pressed', String(on));
 }
 
 btnMute.addEventListener('click', toggleMute);
@@ -1666,6 +1931,92 @@ if (btnBboxToggle) {
     syncBboxButton();
   });
 }
+
+if (btnPathToggle) {
+  btnPathToggle.addEventListener('click', toggleProjectedPathView);
+}
+
+if (btnDebugCorner) {
+  btnDebugCorner.addEventListener('click', toggleDebugView);
+}
+
+if (btnTelemetryCorner) {
+  btnTelemetryCorner.addEventListener('click', toggleTelemetryView);
+}
+
+if (btnDirectionsCorner) {
+  btnDirectionsCorner.addEventListener('click', () => openDirections());
+}
+if (btnOpenDirections) {
+  btnOpenDirections.addEventListener('click', () => openDirections());
+}
+if (btnDirectionsPause) {
+  btnDirectionsPause.addEventListener('click', () => openDirections());
+}
+if (btnDirectionsClose) {
+  btnDirectionsClose.addEventListener('click', closeDirections);
+}
+if (overlayDirections) {
+  overlayDirections.querySelectorAll('[data-dir-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => selectDirectionsTab(btn.dataset.dirTab));
+  });
+}
+
+if (btnSpeedDown) {
+  btnSpeedDown.addEventListener('click', () => {
+    state.stepSpeedTier(-1);
+    syncSpeedTierUI();
+    syncPauseSettings();
+  });
+}
+if (btnSpeedUp) {
+  btnSpeedUp.addEventListener('click', () => {
+    state.stepSpeedTier(1);
+    syncSpeedTierUI();
+    syncPauseSettings();
+  });
+}
+
+function clearButtonInputs() {
+  buttonInput.left = false;
+  buttonInput.right = false;
+  buttonInput.drift = false;
+  buttonInput.brake = false;
+  buttonInput.accel = false;
+  [btnActLeft, btnActRight, btnActDrift, btnActBrake, btnActGas].forEach((b) => {
+    if (b) b.classList.remove('is-held');
+  });
+}
+
+function bindHoldButton(btn, keyName) {
+  if (!btn) return;
+  const setHeld = (held) => {
+    buttonInput[keyName] = held;
+    btn.classList.toggle('is-held', held);
+  };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (typeof btn.setPointerCapture === 'function') {
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if pointer capture is unavailable
+      }
+    }
+    setHeld(true);
+  });
+  const release = () => setHeld(false);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+}
+
+bindHoldButton(btnActLeft, 'left');
+bindHoldButton(btnActRight, 'right');
+bindHoldButton(btnActDrift, 'drift');
+bindHoldButton(btnActBrake, 'brake');
+bindHoldButton(btnActGas, 'accel');
+window.addEventListener('blur', clearButtonInputs);
 
 function renderHearts() {
   const p = state.player;
@@ -1860,7 +2211,7 @@ function updateHUD(fpsVal) {
 let lastTime = performance.now();
 lastHudUpdateMs = lastTime;
 
-const effectiveInput = { left: false, right: false, drift: false, steerValue: null };
+const effectiveInput = { left: false, right: false, drift: false, brake: false, accel: false, steerValue: null };
 
 const gestureCallbacks = {
   onPowerUp: () => {
@@ -1928,11 +2279,14 @@ function loop(now) {
     }
   }
 
-  const useGestureSteer = driverMonitor.cameraActive && driverMonitor.controlMode !== 'key';
-  effectiveInput.left = useGestureSteer ? driverMonitor.gestureSteer.left : input.left;
-  effectiveInput.right = useGestureSteer ? driverMonitor.gestureSteer.right : input.right;
+  const manualButtonSteer = buttonInput.left || buttonInput.right;
+  const useGestureSteer = driverMonitor.cameraActive && driverMonitor.controlMode !== 'key' && !manualButtonSteer;
+  effectiveInput.left = useGestureSteer ? driverMonitor.gestureSteer.left : (input.left || buttonInput.left);
+  effectiveInput.right = useGestureSteer ? driverMonitor.gestureSteer.right : (input.right || buttonInput.right);
   effectiveInput.steerValue = useGestureSteer ? driverMonitor.gestureSteer.value : null;
-  effectiveInput.drift = input.drift;
+  effectiveInput.drift = input.drift || buttonInput.drift;
+  effectiveInput.brake = input.brake || buttonInput.brake;
+  effectiveInput.accel = input.accel || buttonInput.accel;
 
   state.update(dt, effectiveInput);
   checkRuntimeHealth(dt);
@@ -1962,6 +2316,8 @@ function loop(now) {
 
 renderGarageOptions();
 syncBboxButton();
+syncPathButton();
+syncSpeedTierUI();
 syncOverlays();
 updateHUD(60);
 requestAnimationFrame(loop);

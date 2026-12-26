@@ -380,27 +380,105 @@ export const BIOMES = {
 export const BIOME_ORDER = ['sunset', 'toxic', 'solar', 'arctic', 'orbital'];
 
 export const DIFFICULTY_LEVELS = {
-  cruise: { id: 'cruise', label: 'CRUISE', npcPace: 0.93, barrierMult: 0.78, scoreMult: 0.85, npcItemRate: 0.6 },
-  pro: { id: 'pro', label: 'PRO', npcPace: 1.0, barrierMult: 1.0, scoreMult: 1.0, npcItemRate: 1.0 },
-  hyper: { id: 'hyper', label: 'HYPER', npcPace: 1.07, barrierMult: 1.28, scoreMult: 1.35, npcItemRate: 1.45 },
+  chill: {
+    id: 'chill',
+    label: 'CHILL',
+    barrierMult: 0.42,
+    scoreMult: 0.65,
+    npcItemRate: 0.25,
+    maxHearts: 5,
+    brakeCheckMult: 0.4,
+    desc: 'Sparse barriers · calm AI items · 5 shields (0.65x score)',
+  },
+  cruise: {
+    id: 'cruise',
+    label: 'CRUISE',
+    barrierMult: 0.68,
+    scoreMult: 0.85,
+    npcItemRate: 0.55,
+    maxHearts: 4,
+    brakeCheckMult: 0.7,
+    desc: 'Light hazards · moderate AI items · 4 shields (0.85x score)',
+  },
+  pro: {
+    id: 'pro',
+    label: 'PRO',
+    barrierMult: 1.0,
+    scoreMult: 1.0,
+    npcItemRate: 1.0,
+    maxHearts: 3,
+    brakeCheckMult: 1.0,
+    desc: 'Balanced barriers & AI attacks · 3 shields (1.0x score)',
+  },
+  rival: {
+    id: 'rival',
+    label: 'RIVAL',
+    barrierMult: 1.25,
+    scoreMult: 1.25,
+    npcItemRate: 1.35,
+    maxHearts: 3,
+    brakeCheckMult: 1.25,
+    desc: 'Denser hazards · active AI attacks · 3 shields (1.25x score)',
+  },
+  hyper: {
+    id: 'hyper',
+    label: 'HYPER',
+    barrierMult: 1.52,
+    scoreMult: 1.6,
+    npcItemRate: 1.8,
+    maxHearts: 2,
+    brakeCheckMult: 1.55,
+    desc: 'Heavy barriers · aggressive AI · 2 shields (1.6x score)',
+  },
+  insane: {
+    id: 'insane',
+    label: 'INSANE',
+    barrierMult: 1.85,
+    scoreMult: 2.1,
+    npcItemRate: 2.4,
+    maxHearts: 2,
+    brakeCheckMult: 1.9,
+    desc: 'Max hazards · relentless AI · 2 shields (2.1x score)',
+  },
 };
+
+// Independent NPC Speed Spectrum (6 levels matching the full difficulty scale)
+export const NPC_SPEED_TIERS = {
+  slow: { id: 'slow', label: 'SLOW', mult: 0.45, color: '#39ff88', desc: '0.45x NPC speed' },
+  cruise: { id: 'cruise', label: 'CRUISE', mult: 0.72, color: '#00f5ff', desc: '0.72x NPC speed' },
+  normal: { id: 'normal', label: 'NORMAL', mult: 1.0, color: '#73f2ff', desc: '1.0x NPC speed' },
+  fast: { id: 'fast', label: 'FAST', mult: 1.28, color: '#ffd43b', desc: '1.28x NPC speed' },
+  hyper: { id: 'hyper', label: 'HYPER', mult: 1.56, color: '#ff7b00', desc: '1.56x NPC speed' },
+  insane: { id: 'insane', label: 'INSANE', mult: 1.85, color: '#ff2bd6', desc: '1.85x NPC speed' },
+};
+export const NPC_SPEED_ORDER = ['slow', 'cruise', 'normal', 'fast', 'hyper', 'insane'];
+
+// Wide User Driving Speed Spectrum (5 selectable gears + live Brake / Gas throttle)
+export const SPEED_TIERS = {
+  eco: { id: 'eco', index: 0, label: 'G1 ECO', short: 'G1', mult: 0.45, color: '#39ff88', range: '75–145 KM/H' },
+  cruise: { id: 'cruise', index: 1, label: 'G2 CRUISE', short: 'G2', mult: 0.72, color: '#00f5ff', range: '130–240 KM/H' },
+  race: { id: 'race', index: 2, label: 'G3 RACE', short: 'G3', mult: 1.0, color: '#73f2ff', range: '180–360 KM/H' },
+  turbo: { id: 'turbo', index: 3, label: 'G4 SPORT', short: 'G4', mult: 1.32, color: '#ffd43b', range: '240–475 KM/H' },
+  hyper: { id: 'hyper', index: 4, label: 'G5 HYPER', short: 'G5', mult: 1.65, color: '#ff2bd6', range: '300–600 KM/H' },
+};
+export const SPEED_TIER_ORDER = ['eco', 'cruise', 'race', 'turbo', 'hyper'];
 
 export const PIP_MODES = {
   standard: { id: 'standard', label: 'STANDARD', aheadV: 105, aheadH: 125 },
   wide: { id: 'wide', label: 'TACTICAL WIDE', aheadV: 165, aheadH: 190 },
 };
 
-// Diverse Competitive NPC Roster (varied non-sedan vehicle classes regardless of user choice + bad drivers!)
+// Diverse Competitive NPC Roster with a wide 4x+ speed spectrum (slow heavy haulers to jet-speedsters)
 const NPC_ROSTER = [
-  { name: 'TITAN', chassis: 'semiRig', body: [1.0, 0.42, 0.08], hex: '#ff6b14', style: 'blocker', skill: 0.95 },
-  { name: 'METRO-9', chassis: 'cyberBus', body: [0.0, 0.86, 1.0], hex: '#00dbff', style: 'brakeChecker', skill: 0.93 },
-  { name: 'BLADE', chassis: 'motoBike', body: [1.0, 0.16, 0.62], hex: '#ff299e', style: 'speedster', skill: 1.04 },
-  { name: 'NOVA', chassis: 'hoverPod', body: [0.22, 1.0, 0.53], hex: '#39ff88', style: 'drifter', skill: 1.01 },
-  { name: 'GLITCH', chassis: 'microBuggy', body: [1.0, 0.84, 0.2], hex: '#ffd633', style: 'erratic', skill: 0.98 },
-  { name: 'KRUSHER', chassis: 'trikeMech', body: [0.68, 0.34, 1.0], hex: '#ad57ff', style: 'hunter', skill: 1.02 },
-  { name: 'SLUG-7', chassis: 'cyberTruck', body: [1.0, 0.25, 0.35], hex: '#ff4059', style: 'brakeChecker', skill: 0.94 },
-  { name: 'CHAOS', chassis: 'motoBike', body: [1.0, 0.32, 0.82], hex: '#ff52d1', style: 'erratic', skill: 0.99 },
-  { name: 'ORION', chassis: 'trikeMech', body: [0.0, 0.95, 0.82], hex: '#00f2d1', style: 'drifter', skill: 1.0 },
+  { name: 'TITAN', chassis: 'semiRig', body: [1.0, 0.42, 0.08], hex: '#ff6b14', style: 'blocker', skill: 0.42, waveAmp: 0.08, waveFreq: 0.35 },
+  { name: 'METRO-9', chassis: 'cyberBus', body: [0.0, 0.86, 1.0], hex: '#00dbff', style: 'brakeChecker', skill: 0.56, waveAmp: 0.14, waveFreq: 0.5 },
+  { name: 'SLUG-7', chassis: 'cyberTruck', body: [1.0, 0.25, 0.35], hex: '#ff4059', style: 'brakeChecker', skill: 0.72, waveAmp: 0.16, waveFreq: 0.6 },
+  { name: 'GLITCH', chassis: 'microBuggy', body: [1.0, 0.84, 0.2], hex: '#ffd633', style: 'erratic', skill: 0.90, waveAmp: 0.26, waveFreq: 1.1 },
+  { name: 'ORION', chassis: 'trikeMech', body: [0.0, 0.95, 0.82], hex: '#00f2d1', style: 'drifter', skill: 1.05, waveAmp: 0.12, waveFreq: 0.55 },
+  { name: 'KRUSHER', chassis: 'trikeMech', body: [0.68, 0.34, 1.0], hex: '#ad57ff', style: 'hunter', skill: 1.22, waveAmp: 0.14, waveFreq: 0.65 },
+  { name: 'NOVA', chassis: 'hoverPod', body: [0.22, 1.0, 0.53], hex: '#39ff88', style: 'drifter', skill: 1.40, waveAmp: 0.16, waveFreq: 0.7 },
+  { name: 'CHAOS', chassis: 'motoBike', body: [1.0, 0.32, 0.82], hex: '#ff52d1', style: 'erratic', skill: 1.58, waveAmp: 0.24, waveFreq: 1.25 },
+  { name: 'BLADE', chassis: 'motoBike', body: [1.0, 0.16, 0.62], hex: '#ff299e', style: 'speedster', skill: 1.75, waveAmp: 0.14, waveFreq: 0.8 },
 ];
 
 const DEFAULT_CONFIG = {
@@ -411,6 +489,8 @@ const DEFAULT_CONFIG = {
   biomeMode: 'auto',
   landscapeDetail: 'ultra',
   difficulty: 'pro',
+  speedTier: 'race',
+  npcSpeed: 'normal',
   pipView: 'standard',
   showNpcBoundingBoxes: false,
   showProjectedPath: true,
@@ -470,6 +550,16 @@ export class GameState {
     } catch {
       // ignore storage quota issues
     }
+    if (patch && patch.difficulty && this.player) {
+      const diffCfg = DIFFICULTY_LEVELS[this.config.difficulty] || DIFFICULTY_LEVELS.pro;
+      const targetMax = diffCfg.maxHearts || 3;
+      this.player.maxHearts = targetMax;
+      if (this.mode === 'start') {
+        this.player.hearts = targetMax;
+      } else {
+        this.player.hearts = Math.min(this.player.hearts, targetMax);
+      }
+    }
     this.updateActiveBiome(false);
   }
 
@@ -500,6 +590,47 @@ export class GameState {
     const next = !(this.config.showProjectedPath !== false);
     this.saveConfig({ showProjectedPath: next });
     this.showToast(next ? 'PROJECTED PATH: ON' : 'PROJECTED PATH: OFF', next ? '#39ff88' : '#00f5ff', 1.15);
+  }
+
+  getSpeedTier() {
+    return SPEED_TIERS[this.config.speedTier] || SPEED_TIERS.race;
+  }
+
+  getNpcSpeedTier() {
+    return NPC_SPEED_TIERS[this.config.npcSpeed] || NPC_SPEED_TIERS.normal;
+  }
+
+  setNpcSpeedTier(id, announce = true) {
+    if (!NPC_SPEED_TIERS[id]) return;
+    this.saveConfig({ npcSpeed: id });
+    const tier = NPC_SPEED_TIERS[id];
+    if (announce) {
+      this.showToast(`NPC SPEED: ${tier.label} (${tier.desc})`, tier.color, 1.25);
+    }
+  }
+
+  setSpeedTier(id, announce = true) {
+    if (!SPEED_TIERS[id]) return;
+    this.saveConfig({ speedTier: id });
+    const tier = SPEED_TIERS[id];
+    if (announce) {
+      this.showToast(`SPEED: ${tier.label} (${tier.range})`, tier.color, 1.25);
+    }
+  }
+
+  stepSpeedTier(delta) {
+    const cur = this.getSpeedTier();
+    const curIdx = SPEED_TIER_ORDER.indexOf(cur.id);
+    const nextIdx = Math.max(0, Math.min(SPEED_TIER_ORDER.length - 1, curIdx + delta));
+    if (nextIdx === curIdx) {
+      this.showToast(
+        delta > 0 ? `MAX GEAR: ${cur.label}` : `MIN GEAR: ${cur.label}`,
+        cur.color,
+        0.9
+      );
+      return;
+    }
+    this.setSpeedTier(SPEED_TIER_ORDER[nextIdx], true);
   }
 
   getPlayerColor() {
@@ -562,7 +693,8 @@ export class GameState {
       vx: 0,
       y: 0,
       vy: 0,
-      speed: 48,
+      speed: 48 * this.getSpeedTier().mult,
+      throttleState: 0, // -1 braking, 0 cruise, 1 accelerating
       steerAngle: 0,
       steerLockedStraight: false,
       driftDir: 0,
@@ -578,8 +710,8 @@ export class GameState {
       shieldActive: false,
       invulnTimer: 0,
       lastCollisionTime: -1,
-      hearts: 3,
-      maxHearts: 3,
+      hearts: (DIFFICULTY_LEVELS[this.config.difficulty] || DIFFICULTY_LEVELS.pro).maxHearts || 3,
+      maxHearts: (DIFFICULTY_LEVELS[this.config.difficulty] || DIFFICULTY_LEVELS.pro).maxHearts || 3,
       itemStack: [], // LIFO stack: collected power-ups stay until activated; top activates first
       wheelSpin: 0,
       airborne: false,
@@ -608,7 +740,7 @@ export class GameState {
     this.nextSpawnZ = 42;
     this.entityIdCounter = 1;
 
-    // Keep ambient background traffic minimal & calm so players aren't distracted
+    // Keep ambient background traffic minimal & calm with varied speeds
     for (let i = 0; i < 2; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       this.ambientNpcs.push({
@@ -618,33 +750,34 @@ export class GameState {
         x: side * 2.15,
         y: 0.45,
         z: 40 + i * 95,
-        speedOffset: 6,
+        speedOffset: i === 0 ? -14 : 26,
         phase: i * 1.8,
         color: side < 0 ? [0.0, 0.95, 1.0] : [1.0, 0.25, 0.85],
         hex: side < 0 ? '#00f5ff' : '#ff40d9',
       });
     }
 
-    // Initialize the 7 persistent competitive NPC racers staggered on the starting grid
+    // Initialize the persistent competitive NPC racers staggered on the starting grid
     NPC_ROSTER.forEach((npc, idx) => {
       const laneX = LANES[idx % LANES.length];
-      // Place 4 ahead and 3 slightly behind/alongside at start
-      const startZ = (idx - 2) * 16 + 18;
-      this.rivals.push(
-        createOpponentVehicle({
-          id: this.entityIdCounter++,
-          name: npc.name,
-          controller: CONTROLLERS.AI,
-          chassis: npc.chassis,
-          style: npc.style,
-          skill: npc.skill,
-          x: laneX,
-          z: startZ,
-          speed: 46 + idx * 1.4,
-          palette: { body: npc.body, hex: npc.hex },
-          rank: idx + 1,
-        })
-      );
+      // Place ahead and slightly behind/alongside at start
+      const startZ = (idx - 2) * 18 + 18;
+      const rival = createOpponentVehicle({
+        id: this.entityIdCounter++,
+        name: npc.name,
+        controller: CONTROLLERS.AI,
+        chassis: npc.chassis,
+        style: npc.style,
+        skill: npc.skill,
+        x: laneX,
+        z: startZ,
+        speed: 48 * npc.skill,
+        palette: { body: npc.body, hex: npc.hex },
+        rank: idx + 1,
+      });
+      rival.speedWaveAmp = npc.waveAmp ?? 0.12;
+      rival.speedWaveFreq = npc.waveFreq ?? 0.6;
+      this.rivals.push(rival);
     });
 
     this.updateRankings();
@@ -1000,10 +1133,13 @@ export class GameState {
         }
       }
 
-      // 4. Neon Barriers (scaled by difficulty, always leaving open lanes)
-      const barrierChance = Math.min(0.92, (0.52 + difficulty * 0.3) * diffCfg.barrierMult);
+      // 4. Neon Barriers (scaled by difficulty, always leaving at least 1 open lane)
+      const barrierChance = Math.min(0.96, (0.52 + difficulty * 0.3) * diffCfg.barrierMult);
       if (Math.random() < barrierChance) {
-        const numBarriers = Math.random() < (0.34 + difficulty * 0.35) * diffCfg.barrierMult ? 2 : 1;
+        let numBarriers = Math.random() < (0.34 + difficulty * 0.35) * diffCfg.barrierMult ? 2 : 1;
+        if (diffCfg.barrierMult >= 1.5 && Math.random() < 0.22 * (diffCfg.barrierMult - 1.2)) {
+          numBarriers = 3;
+        }
         const shuffled = [...LANES].sort(() => Math.random() - 0.5);
         for (let b = 0; b < numBarriers; b++) {
           this.barriers.push({
@@ -1293,18 +1429,27 @@ export class GameState {
       }
     }
 
-    // Forward speed progression
-    const distanceTierSpeed = Math.min(40, this.distance * 0.011);
+    // Forward speed progression across a wide user speed spectrum (G1 ECO -> G5 HYPER + Brake/Gas)
+    const speedTier = this.getSpeedTier();
+    const distanceTierSpeed = Math.min(44, this.distance * 0.011);
     const coinBonus = Math.min(10, this.coins * 0.28);
-    const baseCruise = (50 + distanceTierSpeed + coinBonus) * chassis.speedMult;
-    const activeBoost = p.boostTimer > 0 ? p.boostPower : 0;
-    const driftDrag = p.driftDir !== 0 && p.boostTimer <= 0 ? -3.2 : 0;
-    const draftBonus = p.isDrafting ? 7.5 : 0;
+    const trackBaseCruise = 50 + distanceTierSpeed + coinBonus;
+    const baseCruise = trackBaseCruise * chassis.speedMult * speedTier.mult;
+    const isBraking = Boolean(input.brake);
+    const isAccelerating = !isBraking && Boolean(input.accel);
+    p.throttleState = isBraking ? -1 : isAccelerating ? 1 : 0;
+
+    const throttleMult = isBraking ? 0.34 : isAccelerating ? 1.26 : 1.0;
+    const activeBoost = p.boostTimer > 0 ? p.boostPower * (0.75 + 0.35 * speedTier.mult) : 0;
+    const driftDrag = p.driftDir !== 0 && p.boostTimer <= 0 ? -3.2 * speedTier.mult : 0;
+    const draftBonus = p.isDrafting ? 8.5 * Math.max(0.7, speedTier.mult) : 0;
     const slowMult = p.slowTimer > 0 ? p.slowFactor : 1;
     // Slight unpaved off-road drag unless boosting
     const offRoadMult = p.isOffRoad && p.boostTimer <= 0 ? 0.84 : 1.0;
-    const targetSpeed = (baseCruise + activeBoost + driftDrag + draftBonus) * slowMult * offRoadMult;
-    p.speed += (targetSpeed - p.speed) * Math.min(1, clampedDt * (p.boostTimer > 0 ? 7.5 : 3.2));
+    const rawTarget = (baseCruise * throttleMult + activeBoost + driftDrag + draftBonus) * slowMult * offRoadMult;
+    const targetSpeed = Math.max(10, rawTarget);
+    const speedAccelRate = p.boostTimer > 0 ? 7.5 : isBraking ? 7.0 : isAccelerating ? 5.4 : 3.2;
+    p.speed += (targetSpeed - p.speed) * Math.min(1, clampedDt * speedAccelRate);
 
     const dz = p.speed * clampedDt;
     p.z += dz;
@@ -1316,7 +1461,7 @@ export class GameState {
 
     this.updateActiveBiome(true);
 
-    const speedRatio = Math.min(1, Math.max(0, (p.speed - 40) / 85));
+    const speedRatio = Math.min(1, Math.max(0, (p.speed - 12) / 145));
     this.sound.updateContinuous(speedRatio, p.driftDir !== 0, p.driftTier, true);
 
     this.updateCoins(clampedDt);
@@ -1325,7 +1470,9 @@ export class GameState {
     this.updateItemBoxes();
     this.updateProjectiles(clampedDt);
     this.updateMines(clampedDt);
-    this.updateRivals(clampedDt, baseCruise);
+    // Blend track cruise with user speed tier so slow/fast NPCs span a wide spectrum around the player
+    const npcRefCruise = trackBaseCruise * (0.55 + 0.45 * speedTier.mult);
+    this.updateRivals(clampedDt, npcRefCruise);
     this.updateAmbientNpcs(clampedDt, p.speed);
     this.updateBarriers();
     this.updateParticles(clampedDt);
@@ -1523,6 +1670,7 @@ export class GameState {
   updateRivals(dt, playerBaseCruise) {
     const p = this.player;
     const diffCfg = DIFFICULTY_LEVELS[this.config.difficulty] || DIFFICULTY_LEVELS.pro;
+    const npcSpeedMult = this.getNpcSpeedTier().mult;
     let draftingNow = false;
 
     for (const r of this.rivals) {
@@ -1549,26 +1697,46 @@ export class GameState {
         continue;
       } else {
         const relZ = r.z - p.z;
+        // Preserve full wide NPC speed spectrum with only very light far-range rubber-banding
         let rubberBand = 1.0;
-        if (relZ < -26) rubberBand = 1.24;
-        else if (relZ > 115) rubberBand = 0.86;
-        else if (relZ > 65) rubberBand = 0.94;
+        if (relZ < -70) rubberBand = 1.14;
+        else if (relZ > 190) rubberBand = 0.90;
 
-        const npcBoost = r.boostTimer > 0 ? 22 : 0;
+        // Smooth dynamic cruising wave so each NPC varies speed naturally over time
+        const waveAmp = r.speedWaveAmp ?? 0.12;
+        const waveFreq = r.speedWaveFreq ?? 0.6;
+        const speedWave = 1.0 + Math.sin(this.time * waveFreq + r.id * 1.73) * waveAmp;
+
+        const npcBoost = r.boostTimer > 0 ? 28 * npcSpeedMult : 0;
         const slowMult = r.slowTimer > 0 ? (r.slowFactor || 0.68) : 1.0;
 
         // Bad driver behavior: brake-checkers randomly slam brakes when ahead of player!
         if (r.brakeTimer > 0) {
           r.brakeTimer = Math.max(0, r.brakeTimer - dt);
-        } else if (r.style === 'brakeChecker' && relZ > 8 && relZ < 42 && Math.random() < dt * 0.42) {
+        } else if (
+          r.style === 'brakeChecker' &&
+          relZ > 8 &&
+          relZ < 45 &&
+          Math.random() < dt * 0.42 * (diffCfg.brakeCheckMult || 1.0)
+        ) {
           r.brakeTimer = 1.45;
         }
-        const brakeMult = r.brakeTimer > 0 ? 0.56 : 1.0;
+        const brakeMult = r.brakeTimer > 0 ? 0.48 : 1.0;
         r.brakingNow = r.brakeTimer > 0;
 
-        const desiredSpeed = (playerBaseCruise * r.skill * diffCfg.npcPace * rubberBand + npcBoost) * slowMult * brakeMult;
-        r.speed += (desiredSpeed - r.speed) * Math.min(1, dt * (r.brakingNow ? 6.5 : 2.8));
+        const desiredSpeed = Math.max(
+          10,
+          (playerBaseCruise * r.skill * speedWave * npcSpeedMult * rubberBand + npcBoost) * slowMult * brakeMult
+        );
+        r.speed += (desiredSpeed - r.speed) * Math.min(1, dt * (r.brakingNow ? 6.5 : 2.6));
         r.z += r.speed * dt;
+
+        // Keep highway lively across extreme player speed gears (G1 ECO vs G5 HYPER)
+        if (r.z - p.z < -95) {
+          r.z = p.z + 170 + Math.random() * 55;
+        } else if (r.z - p.z > 250) {
+          r.z = p.z - 28 - Math.random() * 18;
+        }
 
         // Smart AI steering: bad drivers ('erratic') swerve unpredictably & drift across lanes!
         r.laneTimer -= dt;

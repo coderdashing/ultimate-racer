@@ -55,6 +55,7 @@
         <div class="hud-speed-block">
           <span id="hud-speed" class="speed-num">0</span>
           <span class="speed-unit">KM/H</span>
+          <span id="hud-speed-gear-pill" class="speed-gear-pill">G3 RACE</span>
           <div id="hud-combo" class="combo-pill hidden">x1.0</div>
         </div>
       </div>
@@ -81,12 +82,25 @@
       </div>
     </header>
 
-    <!-- Top-Right Corner Controls: Control Mode Icon, Pause Button & Camera Guard -->
+    <!-- Top-Left Corner Controls: Debug & Mode Directions -->
+    <div id="left-corner-controls" class="left-corner-controls">
+      <button id="btn-debug-corner" class="corner-tool-btn" type="button" aria-pressed="false" title="Toggle Debug Overlay (C)">
+        DEBUG <kbd>C</kbd>
+      </button>
+      <button id="btn-directions-corner" class="corner-tool-btn corner-guide-btn" type="button" title="View Directions for Key, Hand &amp; Head Modes (?)">
+        ? GUIDE
+      </button>
+    </div>
+
+    <!-- Top-Right Corner Controls: Control Mode Icon, Telemetry, Pause & Camera Guard -->
     <div id="corner-controls" class="corner-controls">
       <div id="hud-control-mode-badge" class="control-mode-badge" title="Active Control Mode (Key / Hand / Head)">
         <span id="hud-control-mode-icon" class="control-mode-icon">⌨</span>
         <span id="hud-control-mode-text">KEY</span>
       </div>
+      <button id="btn-telemetry-corner" class="corner-tool-btn corner-telemetry-btn" type="button" aria-pressed="false" title="Toggle Telemetry Window (T)">
+        TELEMETRY <kbd>T</kbd>
+      </button>
       <button id="btn-pause-corner" class="corner-pause-btn" type="button" title="Pause or Resume Race (P)">
         ⏸ PAUSE <kbd>P</kbd>
       </button>
@@ -144,7 +158,7 @@
     <!-- Live Event Banner (Near Miss / Mini-Turbo / Item Pickup / Airtime) -->
     <div id="event-toast" class="event-toast" aria-live="polite"></div>
 
-    <!-- Bottom HUD: Drift Gauge, Option Toggle & Compact Controls Strip -->
+    <!-- Bottom HUD: Drift Gauge, Toggle Buttons & Universal In-Play Action Pad (all modes) -->
     <footer id="hud-bottom" class="hud-bottom">
       <div class="bottom-left-panel">
         <div class="drift-meter-wrap">
@@ -157,8 +171,11 @@
         <button id="btn-use-powerup" class="icon-btn powerup-action-btn" type="button" title="Activate Top Power-Up (W / E)">
           ⚡ USE ITEM
         </button>
-        <button id="btn-bbox-toggle" class="icon-btn bbox-toggle-btn" type="button" title="Toggle NPC Bounding Boxes (B)">
+        <button id="btn-bbox-toggle" class="icon-btn bbox-toggle-btn" type="button" aria-pressed="false" title="Toggle NPC Bounding Boxes (B)">
           BBOX: OFF
+        </button>
+        <button id="btn-path-toggle" class="icon-btn path-toggle-btn active" type="button" aria-pressed="true" title="Toggle Projected Car Path (H)">
+          PATH: ON
         </button>
         <div id="hud-lane-pill" class="lane-pill" title="Detected marked-road lane & predicted target lane">
           <span class="lane-pill-k">LANE</span>
@@ -169,14 +186,22 @@
           <span id="hud-prox-val" class="prox-pill-v">—</span>
         </div>
       </div>
-      <div class="controls-hint">
-        <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
-        <span><kbd>SHIFT</kbd> / <kbd>SPACE</kbd> Drift</span>
-        <span><kbd>W</kbd> / <kbd>E</kbd> Item</span>
-        <span><kbd>B</kbd> BBox</span>
-        <span><kbd>V</kbd> Env</span>
-        <span><kbd>G</kbd> Garage</span>
-        <span><kbd>P</kbd> Pause</span>
+
+      <div class="bottom-action-pad" aria-label="In-Play Driving Controls">
+        <div class="action-btn-group" aria-label="Steering and Drift">
+          <button id="btn-act-left" class="action-pad-btn" type="button" title="Hold to Steer Left (A / ←)">◀</button>
+          <button id="btn-act-drift" class="action-pad-btn action-pad-drift" type="button" title="Hold to Drift (Shift / Space)">DRIFT</button>
+          <button id="btn-act-right" class="action-pad-btn" type="button" title="Hold to Steer Right (D / →)">▶</button>
+        </div>
+        <div class="action-btn-group" aria-label="Throttle and Speed Spectrum">
+          <button id="btn-act-brake" class="action-pad-btn action-pad-brake" type="button" title="Hold to Brake / Slow Down (S / ↓)">BRAKE</button>
+          <button id="btn-act-gas" class="action-pad-btn action-pad-gas" type="button" title="Hold to Accelerate (Q)">GAS</button>
+          <div class="speed-gear-stepper" title="Shift Driving Speed Gear (1-5 or - / +)">
+            <button id="btn-speed-down" class="gear-step-btn" type="button" aria-label="Decrease Speed Gear">−</button>
+            <span id="hud-speed-tier" class="gear-step-val">G3 RACE</span>
+            <button id="btn-speed-up" class="gear-step-btn" type="button" aria-label="Increase Speed Gear">+</button>
+          </div>
+        </div>
       </div>
     </footer>
 
@@ -197,6 +222,21 @@
           <div class="feat"><strong>POWER-UP STACK</strong><span>Collect yellow tokens &amp; colored cubes into your LIFO stack; press W/E to fire top</span></div>
           <div class="feat"><strong>TRIPLE VIEW + RADAR</strong><span>3D chase + top-left Vertical &amp; top-right Horizontal views + braking alerts (B)</span></div>
         </div>
+        <div class="title-race-bar" aria-label="Pre-Race Speed Gear, NPC Speed and Difficulty">
+          <div class="title-setup-row">
+            <span class="pause-setting-k">SPEED GEAR</span>
+            <div id="title-opt-speed" class="pause-chip-inline chip-wrap"></div>
+          </div>
+          <div class="title-setup-row">
+            <span class="pause-setting-k">NPC SPEED</span>
+            <div id="title-opt-npc-speed" class="pause-chip-inline chip-wrap"></div>
+          </div>
+          <div class="title-setup-row">
+            <span class="pause-setting-k">DIFFICULTY</span>
+            <div id="title-opt-difficulty" class="pause-chip-inline chip-wrap"></div>
+          </div>
+          <div id="title-difficulty-desc" class="title-mode-note"></div>
+        </div>
         <div class="title-camera-bar">
           <div class="title-cam-row">
             <span class="pause-setting-k">CAMERA</span>
@@ -216,11 +256,12 @@
           </div>
           <div id="title-gesture-hint" class="title-gesture-hint hidden"></div>
         </div>
-        <div class="btn-row">
+        <div class="btn-row btn-row-wrap">
           <button id="btn-start" class="primary-btn" type="button">LAUNCH RACE</button>
           <button id="btn-open-garage" class="secondary-btn" type="button">GARAGE</button>
+          <button id="btn-open-directions" class="secondary-btn" type="button">DIRECTIONS</button>
         </div>
-        <div class="hint-line">Press <kbd>SPACE</kbd> or <kbd>ENTER</kbd> to start &bull; <kbd>G</kbd> for Garage &bull; <kbd>P</kbd> to Pause</div>
+        <div class="hint-line">Press <kbd>SPACE</kbd> or <kbd>ENTER</kbd> to start &bull; <kbd>G</kbd> for Garage &bull; <kbd>P</kbd> to Pause &bull; <kbd>?</kbd> for Directions</div>
       </div>
     </div>
 
@@ -295,9 +336,17 @@
               <span class="pause-setting-k">NPC BBOX</span>
               <button id="btn-pause-bbox" class="chip-btn" type="button">OFF</button>
             </div>
-            <div class="pause-setting-row">
+            <div class="pause-setting-row pause-setting-row-wide">
+              <span class="pause-setting-k">SPEED GEAR</span>
+              <div id="pause-opt-speed" class="pause-chip-inline chip-wrap"></div>
+            </div>
+            <div class="pause-setting-row pause-setting-row-wide">
+              <span class="pause-setting-k">NPC SPEED</span>
+              <div id="pause-opt-npc-speed" class="pause-chip-inline chip-wrap"></div>
+            </div>
+            <div class="pause-setting-row pause-setting-row-wide">
               <span class="pause-setting-k">DIFFICULTY</span>
-              <div id="pause-opt-difficulty" class="pause-chip-inline"></div>
+              <div id="pause-opt-difficulty" class="pause-chip-inline chip-wrap"></div>
             </div>
             <div class="pause-setting-row">
               <span class="pause-setting-k">ZONE</span>
@@ -335,6 +384,7 @@
 
         <div class="btn-row btn-row-wrap pause-main-actions">
           <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
+          <button id="btn-directions-pause" class="secondary-btn" type="button">DIRECTIONS</button>
           <button id="btn-garage-pause" class="secondary-btn" type="button">GARAGE</button>
           <button id="btn-restart-pause" class="secondary-btn" type="button">RESTART</button>
           <button id="btn-title-pause" class="secondary-btn btn-subtle" type="button">TITLE SCREEN</button>
@@ -465,9 +515,21 @@
               </div>
 
               <div class="garage-group">
-                <label class="garage-label">NPC PACK DIFFICULTY</label>
+                <label class="garage-label">DRIVING SPEED SPECTRUM (GEAR)</label>
+                <div id="opt-speed-tier" class="chip-row"></div>
+                <p class="garage-hint">Shift from G1 ECO (75 km/h) up to G5 HYPER (600 km/h) live during play using −/+ buttons or keys 1–5.</p>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">NPC SPEED SCALE</label>
+                <div id="opt-npc-speed" class="chip-row"></div>
+                <p class="garage-hint">Independently scales NPC pack speed from SLOW (0.45x) up to INSANE (1.85x).</p>
+              </div>
+
+              <div class="garage-group">
+                <label class="garage-label">DIFFICULTY (HAZARDS &amp; AI)</label>
                 <div id="opt-difficulty" class="chip-row"></div>
-                <p class="garage-hint">Scales AI rival rubber-banding, barrier density, and score multiplier.</p>
+                <p class="garage-hint">Scales barrier density, shield cells, AI item attacks, brake-checks, and score multiplier.</p>
               </div>
             </div>
           </section>
@@ -539,6 +601,61 @@
         <div class="garage-footer">
           <div class="hint-line" style="margin: 0;">Press <kbd>G</kbd> or <kbd>ESC</kbd> to return &bull; Changes save automatically</div>
           <button id="btn-garage-close" class="primary-btn" type="button">SAVE &amp; RETURN</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mode Directions Guide Overlay (Key / Hand / Head) -->
+    <div id="overlay-directions" class="overlay" role="dialog" aria-modal="true" aria-labelledby="directions-title">
+      <div class="modal-card modal-directions">
+        <div class="badge">MODE DIRECTIONS &amp; CONTROLS</div>
+        <h2 id="directions-title" class="modal-title">HOW TO DRIVE</h2>
+        <p class="subtitle directions-sub">
+          Every in-play action works as an on-screen button in <strong>all modes</strong> (including left <strong>DEBUG</strong> and right <strong>TELEMETRY</strong> + <strong>PAUSE</strong>).
+        </p>
+
+        <nav class="directions-tabs" role="tablist" aria-label="Control Mode Directions">
+          <button class="chip-btn active" data-dir-tab="key" type="button" role="tab">⌨ KEY MODE</button>
+          <button class="chip-btn" data-dir-tab="hand" type="button" role="tab">✋ HAND MODE</button>
+          <button class="chip-btn" data-dir-tab="head" type="button" role="tab">🙂 HEAD MODE</button>
+        </nav>
+
+        <section id="dir-pane-key" class="directions-pane active">
+          <div class="dir-list">
+            <div class="dir-row"><span class="dir-k">STEER LEFT / RIGHT</span><span class="dir-v"><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> or hold <strong>◀ / ▶</strong> buttons</span></div>
+            <div class="dir-row"><span class="dir-k">DRIFT &amp; MINI-TURBO</span><span class="dir-v">Hold <kbd>SHIFT</kbd> / <kbd>SPACE</kbd> or <strong>DRIFT</strong> button while turning</span></div>
+            <div class="dir-row"><span class="dir-k">BRAKE / GAS</span><span class="dir-v">Hold <kbd>S</kbd> / <kbd>↓</kbd> or <strong>BRAKE</strong> &bull; Hold <kbd>Q</kbd> or <strong>GAS</strong></span></div>
+            <div class="dir-row"><span class="dir-k">SPEED SPECTRUM</span><span class="dir-v">Keys <kbd>1</kbd>–<kbd>5</kbd>, <kbd>-</kbd>/<kbd>=</kbd>, or <strong>− / +</strong> gear buttons (G1 ECO to G5 HYPER)</span></div>
+            <div class="dir-row"><span class="dir-k">USE POWER-UP</span><span class="dir-v">Press <kbd>W</kbd> / <kbd>E</kbd> / <kbd>↑</kbd> or click <strong>⚡ USE ITEM</strong> / stack slot</span></div>
+            <div class="dir-row"><span class="dir-k">VIEW &amp; HUD TOGGLES</span><span class="dir-v"><kbd>C</kbd> Debug (left) &bull; <kbd>T</kbd> Telemetry (right) &bull; <kbd>B</kbd> BBox &bull; <kbd>H</kbd> Path &bull; <kbd>V</kbd> Zone</span></div>
+            <div class="dir-row"><span class="dir-k">MENUS &amp; AUDIO</span><span class="dir-v"><kbd>P</kbd> Pause &bull; <kbd>G</kbd> Garage &bull; <kbd>M</kbd> Audio &bull; <kbd>?</kbd> Directions</span></div>
+          </div>
+        </section>
+
+        <section id="dir-pane-hand" class="directions-pane">
+          <div class="dir-list">
+            <div class="dir-row"><span class="dir-k">SETUP &amp; CALIBRATION</span><span class="dir-v">Enable Camera &rarr; select <strong>✋ HAND</strong> &rarr; hold both hands level to lock straight</span></div>
+            <div class="dir-row"><span class="dir-k">STEER LEFT / RIGHT</span><span class="dir-v">Tilt both hands like a steering wheel or sweep hands horizontally (or use <strong>◀ / ▶</strong> buttons)</span></div>
+            <div class="dir-row"><span class="dir-k">USE POWER-UP</span><span class="dir-v">Raise both hands <strong>UP</strong> or tap <strong>⚡ USE ITEM</strong></span></div>
+            <div class="dir-row"><span class="dir-k">TOGGLE NPC BBOX</span><span class="dir-v">Release one hand grip briefly or tap <strong>BBOX</strong></span></div>
+            <div class="dir-row"><span class="dir-k">PAUSE RACE</span><span class="dir-v">Push hands <strong>DOWN</strong> or tap <strong>⏸ PAUSE</strong> on the right</span></div>
+            <div class="dir-row"><span class="dir-k">SPEED, DRIFT &amp; TOOLS</span><span class="dir-v">Use on-screen <strong>BRAKE</strong>, <strong>GAS</strong>, <strong>−/+</strong> gear, <strong>DRIFT</strong>, <strong>PATH</strong>, left <strong>DEBUG</strong>, and right <strong>TELEMETRY</strong> buttons anytime</span></div>
+          </div>
+        </section>
+
+        <section id="dir-pane-head" class="directions-pane">
+          <div class="dir-list">
+            <div class="dir-row"><span class="dir-k">SETUP &amp; CALIBRATION</span><span class="dir-v">Enable Camera &rarr; select <strong>🙂 HEAD</strong> &rarr; face forward level to lock straight</span></div>
+            <div class="dir-row"><span class="dir-k">STEER LEFT / RIGHT</span><span class="dir-v">Turn or lean your head left/right smoothly (or use <strong>◀ / ▶</strong> buttons)</span></div>
+            <div class="dir-row"><span class="dir-k">USE POWER-UP</span><span class="dir-v">Tilt head <strong>UP</strong> or tap <strong>⚡ USE ITEM</strong></span></div>
+            <div class="dir-row"><span class="dir-k">TOGGLE NPC BBOX</span><span class="dir-v">Nod head <strong>DOWN</strong> or tap <strong>BBOX</strong></span></div>
+            <div class="dir-row"><span class="dir-k">PAUSE RACE</span><span class="dir-v">Lean head <strong>BACK</strong> away from camera or tap <strong>⏸ PAUSE</strong></span></div>
+            <div class="dir-row"><span class="dir-k">SPEED, DRIFT &amp; TOOLS</span><span class="dir-v">Use on-screen <strong>BRAKE</strong>, <strong>GAS</strong>, <strong>−/+</strong> gear, <strong>DRIFT</strong>, <strong>PATH</strong>, left <strong>DEBUG</strong>, and right <strong>TELEMETRY</strong> buttons anytime</span></div>
+          </div>
+        </section>
+
+        <div class="btn-row">
+          <button id="btn-directions-close" class="primary-btn" type="button">GOT IT</button>
         </div>
       </div>
     </div>

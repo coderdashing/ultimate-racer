@@ -1,6 +1,6 @@
 # NEON KART INFINITY
 
-A neon 3D infinite racing game combining classic **go-kart** mechanics (drifting, 3-tier mini-turbos, item boxes, power-ups, boost pads, ramps, rival karts, and coins) with the **infinite racing** genre (endless procedural curved & undulating highway, escalating speed tiers, near-miss combos, and high-score survival) — playable with **keyboard**, **hand gestures**, or **head tracking** running locally in your browser
+A neon 3D infinite racing game combining classic **go-kart** mechanics (drifting, 3-tier mini-turbos, item boxes, power-ups, boost pads, ramps, rival karts, and coins) with the **infinite racing** genre (endless procedural curved & undulating highway, wide speed & difficulty spectrums, near-miss combos, and high-score survival) — playable with **keyboard**, **hand gestures**, **head tracking**, or **on-screen buttons** running locally in your browser.
 
 ## Gameplay Demos
 
@@ -13,19 +13,24 @@ A neon 3D infinite racing game combining classic **go-kart** mechanics (drifting
 ## Features
 
 - **Genre Fusion (Go-Kart + Infinite Racing):**
-  - Endless procedurally generated curved & undulating neon highway with escalating speed tiers, near-miss bonuses, combo multipliers, and persistent local high-score tracking.
+  - Endless procedurally generated curved & undulating neon highway with near-miss bonuses, combo multipliers, and persistent local high-score tracking.
+  - **Wide User Speed Spectrum:** 5 selectable driving gears (`G1 ECO` `75–145 KM/H`, `G2 CRUISE`, `G3 RACE`, `G4 SPORT`, `G5 HYPER` up to `600 KM/H`) plus live **Brake** and **Gas** throttle — configurable before playing (Title screen), while paused, in the Garage, or live during play.
+  - **6-Tier Difficulty Spectrum:** `CHILL`, `CRUISE`, `PRO`, `RIVAL`, `HYPER`, and `INSANE` independently scale barrier density, starting shield cells (5 down to 2), AI item frequency, brake-checking frequency, and score multiplier (`0.65x`–`2.1x`).
   - **Drift & 3-Tier Mini-Turbo** charging (`Cyan → Orange → Magenta` sparks), **Slipstream Drafting** behind rival karts, glowing **Boost Pads**, **Jump Ramps** with air-trick boosts, and collectible **Neon Coins**.
   - **12-Item LIFO Power-Up Stack:** Rank-weighted item boxes grant `TURBO` (Nitro), `SHIELD` (Aegis), `PLASMA`, `MAGNET`, `PHASE` (Ghost), `OVERCLOCK` (2x Score), `TRIPLE` (Tri-Shot), `MINE` (Pulse Mine), `SHOCKWAVE`, `EMP`, `WARP`, and `REPAIR`. Items stay stacked until activated top-first.
 - **Competitive NPC Pack & Ambient World:**
-  - Diverse AI rival vehicle classes (`semiRig`, `cyberBus`, `motoBike`, `hoverPod`, `microBuggy`, `trikeMech`, `cyberTruck`) competing for live position alongside ambient off-road outrunners.
-  - Optional **NPC Bounding Boxes** (`B`), proximity braking alerts, and a toggleable **Projected Car Path** (`H` in Key mode, Pause menu, and Garage/Settings).
+  - Diverse AI rival vehicle classes (`semiRig`, `cyberBus`, `motoBike`, `hoverPod`, `microBuggy`, `trikeMech`, `cyberTruck`) with a wide per-vehicle speed spread (`0.42x`–`1.75x`) and an independent 6-tier **NPC Speed Scale** (`SLOW 0.45x` → `INSANE 1.85x`), competing alongside ambient off-road outrunners.
+  - Optional **NPC Bounding Boxes** (`B`), proximity braking alerts, and a toggleable **Projected Car Path** (`H`, bottom HUD `PATH` button, Pause menu, and Garage).
+- **Universal On-Screen Buttons & Per-Mode Directions:**
+  - Every in-play action works as an on-screen button in **all modes** (Key, Hand, and Head): bottom driving pad (`◀`, `DRIFT`, `▶`, `BRAKE`, `GAS`, `−/+` gear stepper), `USE ITEM`, `BBOX`, `PATH`, top-left **`DEBUG`** and **`? GUIDE`** buttons, and top-right **`TELEMETRY`** and **`PAUSE`** buttons.
+  - Built-in tabbed **Mode Directions Guide** (`?` / `F1` / `? GUIDE` button, Title screen, and Pause menu) detailing controls for **Key**, **Hand**, and **Head** modes.
 - **On-Device Camera Controls & Driver Monitoring:**
   - Runs 100% locally in-browser using **MediaPipe HandLandmarker + FaceLandmarker** (WebGL/WASM) with automatic light-spectrum normalization and pixel-heuristic fallback.
   - **Key Mode:** Standard keyboard steering with optional camera engagement monitoring.
   - **Hand Mode:** Auto-detects **Steering Wheel** roll vs. **Horizontal Handlebar** yaw steering. Both hands up activates a power-up, releasing one grip toggles bounding boxes, and pushing down pauses. Warns when only 1 hand is visible and switches cleanly back to Key mode after 5 seconds with no hands visible.
   - **Head Mode:** Position-free yaw/roll steering. Chin up activates a power-up, nod down toggles bounding boxes, and lean back pauses.
   - **Straight-Pose Calibration:** Required before starting in Hand or Head mode (and optionally available from the Pause menu). Holding hands level or head straight locks the neutral baseline so the kart drives straight without road-curve drift.
-  - **Live Telemetry & Debug Views:** Camera telemetry panel showing 30-frame smoothed FPS and `performance.now()` inference time (`ms`) updated at most every 100 ms, countdown warning banners, toast-only engagement setting changes, and a toggleable Debug overlay (`C` in Key mode, Title screen, or Pause menu).
+  - **Live Telemetry & Debug Views:** Toggleable top-right **Telemetry** window (`T` or right-side `TELEMETRY` button — shows camera tracking FPS & `performance.now()` inference time when camera is on, or live driving speed/gear/lane/FPS telemetry when camera is off) and top-left **Debug** overlay (`C`, left-side `DEBUG` button, Title screen, or Pause menu).
   - **Runtime Safety Guards:** Detects camera permission denials (graceful fallback to Key mode), stalled player/NPC movement, and power-up trigger errors with clear pause/refresh alerts.
 - **Triple Synchronized Viewports:**
   - Full-viewport **WebGL2 3D** chase view plus aspect-locked (`25vw × 25vh`) top-left **Vertical Scroll** and top-right **Horizontal Scroll** 2D views.
@@ -35,19 +40,25 @@ A neon 3D infinite racing game combining classic **go-kart** mechanics (drifting
 
 ## Controls
 
-| Action | Keys |
+All in-play actions work via **on-screen HUD buttons** in every mode (Key, Hand, and Head) in addition to keyboard shortcuts and camera gestures:
+
+| Action | Keys / On-Screen Button |
 | --- | --- |
-| **Steer Left / Right** | `A` / `D` or `←` / `→` |
-| **Drift (Hold while steering, release for Mini-Turbo)** | `Shift` or `Space` |
-| **Use Top Power-Up (LIFO Stack)** | `E`, `F`, `W`, `↑`, or `Enter` |
-| **Toggle NPC Bounding Boxes** | `B` (or bottom-left `BBOX` button) |
-| **Toggle Projected Car Path (Key Mode)** | `H` (also in Pause menu & Garage) |
-| **Toggle Debug View (Key Mode)** | `C` (also on Title screen & Pause menu) |
-| **Toggle Telemetry Panel (Key Mode, Camera On)** | `T` (also in Pause menu when camera is on) |
-| **Switch Environment Live** | `V` (or click HUD `ZONE`) |
-| **Open Garage / Settings** | `G` |
-| **Pause / Resume** | `P` or `Escape` |
-| **Toggle Audio** | `M` |
+| **Steer Left / Right** | `A` / `D`, `←` / `→`, or hold `◀` / `▶` buttons |
+| **Drift (Hold while steering, release for Mini-Turbo)** | `Shift`, `Space`, or hold `DRIFT` button |
+| **Brake / Slow Down** | `S`, `↓`, or hold `BRAKE` button |
+| **Gas / Accelerate** | `Q` or hold `GAS` button |
+| **Shift Speed Gear (`G1 ECO`–`G5 HYPER`)** | `1`–`5`, `-` / `=`, `[` / `]`, or `−` / `+` gear buttons |
+| **Use Top Power-Up (LIFO Stack)** | `E`, `F`, `W`, `↑`, `Enter`, or `⚡ USE ITEM` / stack slot |
+| **Toggle NPC Bounding Boxes** | `B` or bottom-left `BBOX` button |
+| **Toggle Projected Car Path** | `H`, bottom-left `PATH` button, Pause menu, or Garage |
+| **Toggle Debug View** | `C`, top-left `DEBUG` button, Title screen, or Pause menu |
+| **Toggle Telemetry Window** | `T`, top-right `TELEMETRY` button (next to Pause), or Pause menu |
+| **Mode Directions Guide** | `?`, `F1`, top-left `? GUIDE` button, Title screen, or Pause menu |
+| **Switch Environment Live** | `V` or click HUD `ZONE` |
+| **Open Garage / Settings** | `G` or HUD `GARAGE` button |
+| **Pause / Resume** | `P`, `Escape`, or top-right `⏸ PAUSE` button |
+| **Toggle Audio** | `M` or HUD `SFX` button |
 | **Restart (on Game Over)** | `R` or `Space` |
 
 ## How to Run
@@ -65,9 +76,9 @@ Then open `http://localhost:8080` in a modern desktop browser with WebGL2 (Chrom
 
 ## Architecture
 
-- `index.html` — Viewport shell, main 3D canvas, top-left vertical & top-right horizontal corner canvases, HUD, calibration/camera dialogs, debug overlay, and Garage modal.
-- `styles.css` — Landscape-first neon synthwave UI styling, aspect-locked `25vw × 25vh` corner views, telemetry panel, and docked camera alert stack.
-- `src/gameState.js` — Shared infinite track generator, go-kart physics (including straight-line lock), drifting/mini-turbo, 12-item LIFO power-up stack, rival AI, collision detection, and scoring.
+- `index.html` — Viewport shell, main 3D canvas, top-left vertical & top-right horizontal corner canvases, HUD with universal driving action pad, left/right Debug & Telemetry corner controls, pre-race setup bar, calibration/camera dialogs, mode directions guide, and Garage modal.
+- `styles.css` — Responsive neon synthwave UI styling, aspect-locked `25vw × 25vh` corner views, universal action pad, telemetry panel, and docked camera alert stack.
+- `src/gameState.js` — Shared infinite track generator, go-kart physics (including 5-gear user speed spectrum, live brake/gas, and straight-line lock), drifting/mini-turbo, 12-item LIFO power-up stack, 6-tier difficulty & independent 6-tier NPC speed scales, rival AI, collision detection, and scoring.
 - `src/renderer3d.js` — Custom WebGL2 3D neon renderer (procedural meshes, dynamic curved/undulating track, synthwave arches, horizon grid, projected path chevrons, kart animation, and particle ribbons).
 - `src/renderer2dViews.js` — Synchronized 2D Canvas renderers for the top-left vertical-scrolling and top-right horizontal-scrolling views.
 - `src/visionTrackers.js` — In-browser MediaPipe HandLandmarker & FaceLandmarker wrapper with light-spectrum normalization and 30-frame averaged `performance.now()` inference timing.
@@ -78,6 +89,33 @@ Then open `http://localhost:8080` in a modern desktop browser with WebGL2 (Chrom
 - `src/main.js` — Main `requestAnimationFrame` loop, input handling, calibration gate, runtime health checks, HiDPI resize management, and HUD/debug updates.
 
 ## Engineering Challenges & Design Decisions
+
+### Responsive Computer Vision Visualization
+Camera-derived hand and facial landmarks are mapped to the dimensions of their corresponding visualization canvases. The interface adapts to changes in window and screen dimensions to maintain alignment between detected landmarks and their visual representations.
+The implementation considers coordinate scaling, canvas resizing, and display layout to support different screen configurations.
+
+### Adaptive User Interface
+The interface adjusts its layout and organization based on available screen space. On smaller screens, space-intensive debugging functionality is accessed through the Pause menu rather than occupying valuable gameplay space.
+
+Gameplay actions are also available through on-screen buttons, allowing users to interact with the application without relying exclusively on keyboard input or camera-based gestures.
+
+### Multi-Modal Input Architecture
+
+The application supports keyboard, hand-tracking, head-tracking, and on-screen button controls. Different input methods are translated into shared gameplay actions, allowing users to switch between interaction methods without requiring separate gameplay systems.
+
+### Real-Time Performance Considerations
+
+Running computer vision recognition alongside continuous 3D rendering introduces computational trade-offs. Additional recognition functionality can affect frame-rate consistency and inference performance.
+
+Telemetry is used to monitor rendering FPS and computer vision inference time. Development highlighted the importance of balancing feature quality, processing demands, and overall responsiveness rather than evaluating each feature independently.
+
+### Runtime Reliability and User Feedback
+
+The application distinguishes between different runtime problems and provides contextual notifications.
+
+Camera permission failures, tracking loss, stalled vehicle movement, and NPC or power-up behavior problems have different responses depending on their severity.
+
+The system incorporates tracking-loss timers, keyboard fallback, pause and refresh recommendations, and collision-related notifications to help users understand and recover from problems.
 ### Real-Time Computer Vision and Rendering
 
 Integrating multiple camera-based recognition modes alongside a continuously rendered 3D environment introduced performance constraints. Computer vision inference and graphics rendering compete for available computing resources, making consistent frame rates difficult to maintain as additional recognition functionality is enabled.

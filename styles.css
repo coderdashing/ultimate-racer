@@ -277,6 +277,20 @@ body {
   color: var(--neon-cyan);
 }
 
+.speed-gear-pill {
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--neon-cyan);
+  background: rgba(0, 245, 255, 0.12);
+  border: 1px solid rgba(0, 245, 255, 0.45);
+  white-space: nowrap;
+}
+
 .combo-pill {
   margin-top: 2px;
   padding: 1px 6px;
@@ -450,11 +464,154 @@ body {
   color: var(--text-dim);
 }
 
-.bbox-toggle-btn.active {
+.bbox-toggle-btn.active,
+.path-toggle-btn.active {
   color: #05020f;
   background: var(--neon-lime);
   border-color: var(--neon-lime);
   box-shadow: 0 0 16px rgba(57, 255, 136, 0.55);
+}
+
+.path-toggle-btn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 11px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 245, 255, 0.45);
+  color: var(--text-dim);
+}
+
+/* Universal In-Play Driving Action Pad (works in Key, Hand, and Head modes) */
+.bottom-action-pad {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: bottom right;
+}
+
+.action-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--panel-bg);
+  border: 1px solid rgba(0, 245, 255, 0.35);
+  backdrop-filter: blur(8px);
+}
+
+.action-pad-btn {
+  cursor: pointer;
+  touch-action: none;
+  min-width: 38px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(0, 245, 255, 0.5);
+  background: rgba(0, 245, 255, 0.1);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  transition: background 0.1s ease, box-shadow 0.1s ease, transform 0.08s ease;
+}
+
+.action-pad-btn:hover {
+  background: rgba(0, 245, 255, 0.24);
+}
+
+.action-pad-btn.is-held,
+.action-pad-btn:active {
+  background: var(--neon-cyan);
+  color: #05020f;
+  box-shadow: 0 0 14px rgba(0, 245, 255, 0.75);
+  transform: scale(0.96);
+}
+
+.action-pad-drift {
+  border-color: rgba(255, 43, 214, 0.6);
+  background: rgba(255, 43, 214, 0.14);
+  color: #ffd6f8;
+}
+
+.action-pad-drift.is-held,
+.action-pad-drift:active {
+  background: var(--neon-magenta);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(255, 43, 214, 0.75);
+}
+
+.action-pad-brake {
+  border-color: rgba(255, 51, 85, 0.6);
+  background: rgba(255, 51, 85, 0.14);
+  color: #ffb8c4;
+}
+
+.action-pad-brake.is-held,
+.action-pad-brake:active {
+  background: var(--neon-red);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(255, 51, 85, 0.75);
+}
+
+.action-pad-gas {
+  border-color: rgba(57, 255, 136, 0.6);
+  background: rgba(57, 255, 136, 0.14);
+  color: #c8ffe0;
+}
+
+.action-pad-gas.is-held,
+.action-pad-gas:active {
+  background: var(--neon-lime);
+  color: #05020f;
+  box-shadow: 0 0 14px rgba(57, 255, 136, 0.75);
+}
+
+.speed-gear-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 212, 59, 0.45);
+  background: rgba(255, 212, 59, 0.08);
+}
+
+.gear-step-btn {
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 212, 59, 0.5);
+  background: rgba(255, 212, 59, 0.14);
+  color: var(--neon-gold);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, color 0.12s;
+}
+
+.gear-step-btn:hover {
+  background: var(--neon-gold);
+  color: #05020f;
+}
+
+.gear-step-val {
+  min-width: 66px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--neon-gold);
+  white-space: nowrap;
 }
 
 .lane-pill {
@@ -679,6 +836,16 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.pause-setting-row-wide {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+}
+
+.chip-wrap {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .pause-setting-k {
@@ -1418,7 +1585,76 @@ kbd {
   }
 }
 
-/* Top-Right Corner Controls (Pause Button + Driver Guard Pill) */
+/* Top-Left Corner Controls (Debug + Directions Guide) */
+.left-corner-controls {
+  position: absolute;
+  top: calc(25vh + 10px);
+  left: 14px;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: scale(var(--hud-scale, 1));
+  transform-origin: top left;
+}
+
+.corner-tool-btn {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  background: var(--panel-bg);
+  border: 1px solid rgba(0, 245, 255, 0.48);
+  backdrop-filter: blur(8px);
+  transition: transform 0.14s ease, box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.corner-tool-btn:hover {
+  color: #fff;
+  border-color: var(--neon-cyan);
+  background: rgba(0, 245, 255, 0.18);
+  box-shadow: 0 0 14px rgba(0, 245, 255, 0.4);
+  transform: translateY(-1px);
+}
+
+.corner-tool-btn.active {
+  color: #05020f;
+  background: var(--neon-lime);
+  border-color: var(--neon-lime);
+  box-shadow: 0 0 16px rgba(57, 255, 136, 0.55);
+}
+
+.corner-tool-btn.active kbd {
+  color: #05020f;
+  border-color: rgba(5, 2, 15, 0.45);
+  background: rgba(5, 2, 15, 0.14);
+}
+
+.corner-telemetry-btn.active {
+  background: var(--neon-cyan);
+  border-color: var(--neon-cyan);
+  box-shadow: 0 0 16px rgba(0, 245, 255, 0.55);
+}
+
+.corner-guide-btn {
+  border-color: rgba(255, 212, 59, 0.5);
+  color: var(--neon-gold);
+}
+
+.corner-guide-btn:hover {
+  border-color: var(--neon-gold);
+  background: rgba(255, 212, 59, 0.18);
+  box-shadow: 0 0 14px rgba(255, 212, 59, 0.4);
+}
+
+/* Top-Right Corner Controls (Control Mode + Telemetry + Pause + Camera Guard) */
 .corner-controls {
   position: absolute;
   top: calc(25vh + 10px);
@@ -1853,6 +2089,26 @@ kbd {
   cursor: pointer;
 }
 
+/* Title Screen Pre-Race Gear & Difficulty Bar */
+.title-race-bar {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 212, 59, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.title-setup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* Title Screen & Dialog Camera / Control Mode Selectors */
 .title-camera-bar {
   margin-bottom: 16px;
@@ -2055,6 +2311,7 @@ kbd {
   justify-content: center;
 }
 
+.ui-top-below .left-corner-controls,
 .ui-top-below .corner-controls {
   top: calc(var(--hud-top-bottom, 25vh) + 8px);
 }
@@ -2064,7 +2321,7 @@ kbd {
 }
 
 .ui-top-below .debug-overlay {
-  top: calc(var(--hud-top-bottom, 25vh) + 8px);
+  top: calc(var(--hud-top-bottom, 25vh) + 8px + 42px * var(--hud-scale, 1));
 }
 
 .ui-top-below .driver-alerts-stack {
@@ -2383,9 +2640,19 @@ kbd {
   max-width: calc(96vw / var(--hud-scale, 1));
 }
 
+.ui-hide-pip .left-corner-controls {
+  top: calc(var(--hud-top-bottom, 54px) + 6px);
+  left: 8px;
+}
+
 .ui-hide-pip .corner-controls {
   top: calc(var(--hud-top-bottom, 54px) + 6px);
   right: 8px;
+}
+
+.ui-hide-pip .debug-overlay {
+  top: calc(var(--hud-top-bottom, 54px) + 6px + 38px * var(--hud-scale, 1));
+  left: 8px;
 }
 
 .ui-hide-pip .driver-mini-panel {
@@ -2421,10 +2688,132 @@ kbd {
   padding: 4px 12px;
 }
 
-/* Hide floating debug overlay on very small screens (viewable cleanly in Pause menu instead) */
+/* Compact debug overlay on small screens when toggled via left Debug button */
 .ui-phone .debug-overlay,
 .ui-hide-pip .debug-overlay {
+  min-width: 170px;
+  padding: 6px 8px;
+}
+
+.ui-phone .debug-body,
+.ui-hide-pip .debug-body {
+  font-size: 9px;
+}
+
+/* Mode Directions Guide Dialog */
+.modal-directions {
+  width: min(640px, 92vw);
+}
+
+.directions-sub {
+  margin-bottom: 14px;
+  font-size: 12.5px;
+}
+
+.directions-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.directions-pane {
   display: none;
+  margin-bottom: 18px;
+  text-align: left;
+}
+
+.directions-pane.active {
+  display: block;
+}
+
+.dir-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(0, 245, 255, 0.28);
+}
+
+.dir-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.dir-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.dir-k {
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--neon-cyan);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dir-v {
+  color: var(--text-main);
+  text-align: right;
+  line-height: 1.4;
+}
+
+.dir-v strong {
+  color: var(--neon-gold);
+}
+
+@media (max-width: 640px) {
+  .dir-row {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .dir-v {
+    text-align: left;
+  }
+}
+
+.ui-narrow .hud-bottom {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ui-narrow .bottom-action-pad {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ui-phone .hud-bottom {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ui-phone .bottom-action-pad {
+  width: 100%;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.ui-phone .action-pad-btn {
+  padding: 6px 8px;
+  font-size: 10px;
+  min-width: 32px;
+}
+
+.ui-phone .gear-step-val {
+  min-width: 54px;
+  font-size: 9.5px;
 }
 
 /* Cellphone portrait & landscape reformatting (readable 1.0x text, reformatted panels & tighter modals) */
